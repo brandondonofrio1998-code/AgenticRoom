@@ -1,0 +1,209 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import type { HostState, PluginFlags, ProviderId, UpdateStatus } from "@/lib/types";
+
+export function SettingsDialog({
+  open,
+  state,
+  onOpenChange,
+  onSave,
+  onReset,
+}: {
+  open: boolean;
+  state: HostState;
+  onOpenChange: (open: boolean) => void;
+  onSave: (patch: {
+    provider: ProviderId;
+    compatibleBaseUrl: string;
+    compatibleModel: string;
+    compatibleKey: string;
+    plugins: PluginFlags;
+    updateFeedUrl: string;
+  }) => Promise<void>;
+  onReset: () => Promise<void>;
+}) {
+  const [provider, setProvider] = useState<ProviderId>(state.settings.provider);
+  const [baseUrl, setBaseUrl] = useState(state.settings.compatibleBaseUrl);
+  const [model, setModel] = useState(state.settings.compatibleModel);
+  const [key, setKey] = useState("");
+  const [plugins, setPlugins] = useState<PluginFlags>(state.settings.plugins);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({
+        provider,
+        compatibleBaseUrl: baseUrl.trim(),
+        compatibleModel: model.trim(),
+        compatibleKey: key,
+        plugins,
+        updateFeedUrl: state.settings.updateFeedUrl,
+      });
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save settings.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription>
+            Host runs on this machine. Files stay in the vault folder. A model is optional.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 text-sm">
+          <label className="block space-y-1">
+            <span>Agent</span>
+            <select
+              className="w-full rounded-lg border bg-card px-2 py-1.5"
+              value={provider}
+              onChange={(event) => setProvider(event.target.value as ProviderId)}
+            >
+              <option value="local">Local worker, no account</option>
+              <option value="compatible">OpenAI-compatible model</option>
+              <option value="claude">Claude CLI {state.clis.claude ? "(found)" : "(not on PATH)"}</option>
+              <option value="codex">Codex CLI {state.clis.codex ? "(found)" : "(not on PATH)"}</option>
+            </select>
+          </label>
+          {provider === "compatible" && (
+            <div className="space-y-2">
+              <label className="block space-y-1">
+                Base URL
+                <Input
+                  value={baseUrl}
+                  onChange={(event) => setBaseUrl(event.target.value)}
+                  placeholder="http://127.0.0.1:11434/v1"
+                />
+              </label>
+              <label className="block space-y-1">
+                Model
+                <Input value={model} onChange={(event) => setModel(event.target.value)} placeholder="qwen2.5-coder" />
+              </label>
+              <label className="block space-y-1">
+                API key
+                <Input
+                  type="password"
+                  value={key}
+                  onChange={(event) => setKey(event.target.value)}
+                  placeholder={state.settings.hasKey ? "Saved. Type a new key to replace it." : "Optional for a local model"}
+                />
+              </label>
+            </div>
+          )}
+          <fieldset className="space-y-1">
+            <legend className="mb-1">Built-in parts</legend>
+            {(
+              [
+                ["notes", "Notes"],
+                ["cards", "Cards"],
+                ["terminal", "Terminal"],
+                ["web", "Web pages"],
+                ["flows", "Flows"],
+              ] as const
+            ).map(([id, label]) => (
+              <label key={id} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={plugins[id]}
+                  onChange={(event) => setPlugins({ ...plugins, [id]: event.target.checked })}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <p className="text-[12px] leading-5 text-muted-foreground">
+            Updates compare this copy with the feed shipped in the app. Vault: {state.vaultPath}
+          </p>
+          {error && <p className="text-[13px] text-destructive">{error}</p>}
+        </div>
+        <DialogFooter>
+          {confirmReset ? (
+            <>
+              <Button variant="outline" onClick={() => setConfirmReset(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  void onReset();
+                  onOpenChange(false);
+                }}
+              >
+                Replace the vault
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" onClick={() => setConfirmReset(true)}>
+                Restore sample
+              </Button>
+              <Button onClick={() => void save()} disabled={saving}>
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function UpdateDialog({
+  open,
+  update,
+  checking,
+  onOpenChange,
+  onCheck,
+}: {
+  open: boolean;
+  update: UpdateStatus;
+  checking: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCheck: () => void;
+}) {
+  const headline =
+    update.state === "available"
+      ? `Version ${update.latest} is ready`
+      : update.state === "unreachable"
+        ? "Could not reach the update feed"
+        : `You're on ${update.current}`;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{checking ? "Checking…" : headline}</DialogTitle>
+          <DialogDescription>{update.notes || "Host compares this copy with the feed."}</DialogDescription>
+        </DialogHeader>
+        <p className="text-[13px] text-muted-foreground">
+          Installed {update.current}
+          {update.latest ? ` · Feed ${update.latest}` : ""}
+        </p>
+        <DialogFooter>
+          <Button onClick={onCheck} disabled={checking}>
+            {checking ? "Checking…" : "Check again"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,0 +1,104 @@
+export type Step = { label: string; detail: string };
+
+export type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  at: string;
+  steps: Step[];
+};
+
+export type ChatDoc = {
+  id: string;
+  title: string;
+  projectId: string | null;
+  status: "idle" | "working";
+  messages: ChatMessage[];
+};
+
+export type NodeKind = "chat" | "note" | "card" | "project" | "terminal" | "web";
+
+export type CanvasNode = {
+  id: string;
+  kind: NodeKind;
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  z: number;
+  chatId?: string;
+  notePath?: string;
+  cardPath?: string;
+  projectId?: string;
+  url?: string;
+};
+
+export type CanvasEdge = {
+  id: string;
+  from: string;
+  to: string;
+};
+
+export type CanvasDoc = {
+  id: string;
+  name: string;
+  pan: { x: number; y: number };
+  zoom: number;
+  nodes: CanvasNode[];
+  edges: CanvasEdge[];
+};
+
+export type ProjectDoc = {
+  id: string;
+  name: string;
+  folder: string;
+  summary: string;
+};
+
+export type PluginFlags = {
+  notes: boolean;
+  terminal: boolean;
+  web: boolean;
+  flows: boolean;
+  cards: boolean;
+};
+
+export type ProviderId = "local" | "compatible" | "claude" | "codex";
+
+export type Settings = {
+  provider: ProviderId;
+  compatibleBaseUrl: string;
+  compatibleModel: string;
+  compatibleKey: string;
+  plugins: PluginFlags;
+  updateFeedUrl: string;
+};
+
+export type SettingsPublic = Omit<Settings, "compatibleKey"> & { hasKey: boolean };
+
+export type NoteDoc = { path: string; title: string; body: string };
+
+export type ProjectFile = { projectId: string; path: string; name: string };
+
+export type UpdateStatus = {
+  current: string;
+  latest: string | null;
+  notes: string;
+  state: "current" | "available" | "unreachable";
+  checkedAt: string;
+};
+
+export type HostState = {
+  version: string;
+  vaultPath: string;
+  settings: SettingsPublic;
+  canvases: { id: string; name: string }[];
+  canvas: CanvasDoc;
+  chats: ChatDoc[];
+  projects: ProjectDoc[];
+  projectFiles: ProjectFile[];
+  notes: NoteDoc[];
+  update: UpdateStatus;
+  clis: { claude: boolean; codex: boolean };
+};

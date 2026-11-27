@@ -1,0 +1,14 @@
+{
+  "provider": "local",
+  "compatibleBaseUrl": "",
+  "compatibleModel": "",
+  "compatibleKey": "",
+  "plugins": {
+    "notes": true,
+    "terminal": true,
+    "web": true,
+    "flows": true,
+    "cards": true
+  },
+  "updateFeedUrl": ""
+}

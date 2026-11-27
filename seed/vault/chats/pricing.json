@@ -1,0 +1,24 @@
+{
+  "id": "pricing",
+  "title": "Pricing",
+  "projectId": "northline",
+  "status": "idle",
+  "messages": [
+    {
+      "id": "pricing-q",
+      "role": "user",
+      "text": "What does Pro cost right now?",
+      "at": "2026-11-27T15:10:00.000Z",
+      "steps": []
+    },
+    {
+      "id": "pricing-a",
+      "role": "assistant",
+      "text": "The hero says “Write the trail while you are still on it.”. Pro is $8 a month.",
+      "at": "2026-11-27T15:10:08.000Z",
+      "steps": [
+        { "label": "Read Northline", "detail": "projects/northline/site/index.html" }
+      ]
+    }
+  ]
+}

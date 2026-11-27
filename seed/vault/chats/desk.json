@@ -1,0 +1,15 @@
+{
+  "id": "desk",
+  "title": "Desk",
+  "projectId": "northline",
+  "status": "idle",
+  "messages": [
+    {
+      "id": "desk-a",
+      "role": "assistant",
+      "text": "Desk stays with the canvas. Ask for a card, a note, another agent, or a change to the Northline page.",
+      "at": "2026-11-27T15:12:00.000Z",
+      "steps": []
+    }
+  ]
+}

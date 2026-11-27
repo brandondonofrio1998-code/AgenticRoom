@@ -1,0 +1,6 @@
+{
+  "id": "northline",
+  "name": "Northline",
+  "folder": "projects/northline",
+  "summary": "A trail journal. Agents edit the page in site/, and the preview card shows the saved file."
+}

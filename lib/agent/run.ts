@@ -1,0 +1,222 @@
+import { planTurn } from "@/lib/agent/plan";
+import { allowedModelUrl } from "@/lib/providers";
+import { inside } from "@/lib/paths";
+import { cliStatus, runAllowed, runProcess } from "@/lib/terminal";
+import type { CanvasDoc, CanvasNode, ChatDoc, Settings } from "@/lib/types";
+import {
+  listProjects,
+  placeNode,
+  readChat,
+  readText,
+  uniqueRelative,
+  vaultRoot,
+  writeChat,
+  writeText,
+} from "@/lib/vault";
+
+export async function runAgent(input: {
+  chatId: string;
+  canvasId: string;
+  prompt: string;
+  settings: Settings;
+}): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
+  const chat = readChat(input.chatId);
+  const projects = listProjects();
+  const project = projects.find((item) => item.id === chat.projectId) || projects[0] || null;
+  const htmlRelativePath = project ? `${project.folder}/site/index.html` : null;
+  let html: string | null = null;
+  if (htmlRelativePath) {
+    try {
+      html = readText(htmlRelativePath);
+    } catch {
+      html = null;
+    }
+  }
+
+  const plan = planTurn({
+    prompt: input.prompt,
+    projectName: project?.name || "the vault",
+    html,
+    htmlRelativePath,
+  });
+
+  const changed: string[] = [];
+  const root = vaultRoot();
+  for (const write of plan.writes) {
+    inside(root, write.relativePath);
+    writeText(write.relativePath, write.contents);
+    changed.push(write.relativePath);
+  }
+
+  if (plan.note) {
+    const file = uniqueRelative(plan.note.file);
+    writeText(file, plan.note.markdown);
+    changed.push(file);
+    placeFresh(input.canvasId, {
+      id: nodeId("note"),
+      kind: "note",
+      title: plan.note.title,
+      x: 0,
+      y: 0,
+      w: 340,
+      h: 240,
+      z: 1,
+      notePath: file,
+    });
+  }
+
+  if (plan.card) {
+    const file = uniqueRelative(plan.card.file);
+    writeText(file, plan.card.html);
+    changed.push(file);
+    placeFresh(input.canvasId, {
+      id: nodeId("card"),
+      kind: "card",
+      title: plan.card.title,
+      x: 0,
+      y: 0,
+      w: 340,
+      h: 280,
+      z: 1,
+      cardPath: file,
+    });
+  }
+
+  if (plan.newAgent && project) {
+    const id = nodeId("agent").replace("node-", "");
+    const created: ChatDoc = {
+      id,
+      title: plan.newAgent.title,
+      projectId: project.id,
+      status: "idle",
+      messages: [],
+    };
+    writeChat(created);
+    placeFresh(input.canvasId, {
+      id: `node-${id}`,
+      kind: "chat",
+      title: created.title,
+      x: 0,
+      y: 0,
+      w: 380,
+      h: 420,
+      z: 1,
+      chatId: created.id,
+      projectId: project.id,
+    });
+  }
+
+  let reply = plan.reply;
+  const steps = [...plan.steps];
+  if (plan.terminal && project) {
+    const result = await runAllowed(plan.terminal, inside(root, project.folder));
+    reply = result.output;
+    steps.push({ label: result.ok ? "Finished" : "Could not finish", detail: plan.terminal });
+  }
+
+  reply = await maybeAskProvider(input.settings, input.prompt, reply, steps, project?.folder);
+
+  const next: ChatDoc = {
+    ...readChat(input.chatId),
+    status: "idle",
+    messages: [
+      ...chat.messages,
+      {
+        id: nodeId("user"),
+        role: "user",
+        text: input.prompt,
+        at: new Date().toISOString(),
+        steps: [],
+      },
+      {
+        id: nodeId("assistant"),
+        role: "assistant",
+        text: reply,
+        at: new Date().toISOString(),
+        steps,
+      },
+    ],
+  };
+  writeChat(next);
+  return { chat: next, canvasId: input.canvasId, changed };
+}
+
+function placeFresh(canvasId: string, node: CanvasNode): CanvasDoc {
+  return placeNode(canvasId, node);
+}
+
+async function maybeAskProvider(
+  settings: Settings,
+  prompt: string,
+  localReply: string,
+  steps: { label: string; detail: string }[],
+  projectFolder: string | undefined,
+): Promise<string> {
+  if (settings.provider === "local") return localReply;
+
+  if (settings.provider === "compatible") {
+    const prose = await compatibleReply(settings, prompt, localReply);
+    steps.push({
+      label: prose ? "Asked the connected model" : "Connected model did not answer",
+      detail: settings.compatibleModel || settings.compatibleBaseUrl || "OpenAI-compatible",
+    });
+    return prose ? `${localReply}\n\n${prose}` : localReply;
+  }
+
+  const binary = settings.provider === "claude" ? "claude" : "codex";
+  const available = process.env.HOST_ALLOW_CLI === "1" && cliStatus()[binary];
+  if (!available || !projectFolder) {
+    steps.push({ label: `${binary} is not installed here`, detail: "Kept the local worker's edit" });
+    return localReply;
+  }
+  const args = binary === "claude" ? ["-p", prompt] : ["exec", prompt];
+  const result = await runProcess(binary, args, inside(vaultRoot(), projectFolder), 60000);
+  steps.push({ label: `Ran ${binary}`, detail: result.ok ? "Returned text" : "Exited with an error" });
+  return result.ok ? `${localReply}\n\n${result.output}` : `${localReply}\n\n${binary} said: ${result.output}`;
+}
+
+async function compatibleReply(
+  settings: Settings,
+  prompt: string,
+  localReply: string,
+): Promise<string | null> {
+  if (!settings.compatibleBaseUrl || !allowedModelUrl(settings.compatibleBaseUrl)) return null;
+  let url: URL;
+  try {
+    url = new URL(settings.compatibleBaseUrl.replace(/\/$/, "") + "/chat/completions");
+  } catch {
+    return null;
+  }
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      signal: AbortSignal.timeout(20000),
+      headers: {
+        "content-type": "application/json",
+        ...(settings.compatibleKey ? { authorization: `Bearer ${settings.compatibleKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model: settings.compatibleModel || "local",
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are an agent inside Host. The local worker already edited files when it could. Add a short note about the work. Do not invent file changes.",
+          },
+          { role: "user", content: `${prompt}\n\nLocal result: ${localReply}` },
+        ],
+      }),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    return body.choices?.[0]?.message?.content?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function nodeId(prefix: string): string {
+  return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
+}

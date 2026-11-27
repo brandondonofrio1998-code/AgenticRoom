@@ -1,0 +1,32 @@
+{
+  "id": "field-notes",
+  "name": "Field notes",
+  "pan": { "x": 48, "y": 40 },
+  "zoom": 1,
+  "nodes": [
+    {
+      "id": "node-field",
+      "kind": "note",
+      "title": "Field notes",
+      "x": 48,
+      "y": 48,
+      "w": 380,
+      "h": 240,
+      "z": 1,
+      "notePath": "notes/field.md"
+    },
+    {
+      "id": "node-desk",
+      "kind": "chat",
+      "title": "Desk",
+      "x": 460,
+      "y": 48,
+      "w": 380,
+      "h": 420,
+      "z": 2,
+      "chatId": "desk",
+      "projectId": "northline"
+    }
+  ],
+  "edges": []
+}
