@@ -153,7 +153,7 @@ function ChatBody({
             <button
               key={suggestion.label}
               type="button"
-              className="rounded-full bg-muted px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+              className="border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:text-primary"
               onClick={() => setDraft(suggestion.prompt)}
             >
               {suggestion.label}
@@ -256,7 +256,7 @@ function TerminalBody({
           Run
         </Button>
       </form>
-      <pre className="min-h-0 flex-1 overflow-auto rounded-md bg-[#241c16] p-2 font-mono text-[11px] leading-4 whitespace-pre-wrap text-[#f6f1e8]">
+      <pre className="min-h-0 flex-1 overflow-auto rounded-sm border border-border bg-background p-2 font-mono text-[11px] leading-4 whitespace-pre-wrap text-primary">
         {output}
       </pre>
     </div>

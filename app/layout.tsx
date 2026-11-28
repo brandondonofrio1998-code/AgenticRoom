@@ -1,16 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, Outfit } from "next/font/google";
+import { JetBrains_Mono, Share_Tech_Mono } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
-const outfit = Outfit({
+const jetbrains = JetBrains_Mono({
   subsets: ["latin"],
-  variable: "--font-outfit",
+  variable: "--font-jetbrains",
 });
 
-const fraunces = Fraunces({
+const shareTech = Share_Tech_Mono({
+  weight: "400",
   subsets: ["latin"],
-  variable: "--font-fraunces",
+  variable: "--font-share-tech",
 });
 
 export const metadata: Metadata = {
@@ -23,7 +24,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#1d6b4a",
+  themeColor: "#07140f",
   width: "device-width",
   initialScale: 1,
 };
@@ -31,7 +32,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${outfit.variable} ${fraunces.variable} antialiased`}>
+      <body className={`${jetbrains.variable} ${shareTech.variable} antialiased`}>
         <TooltipProvider>{children}</TooltipProvider>
       </body>
     </html>
