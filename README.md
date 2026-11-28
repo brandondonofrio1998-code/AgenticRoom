@@ -1,6 +1,8 @@
 # Host
 
-Host is a local workspace for running coding agents side by side. Chats, notes, live cards, a project folder, and a page preview sit on a canvas you can pan and zoom. The work is plain files in a vault folder on the machine that runs Host.
+Host is a free local workspace for running coding agents side by side. You use it yourself, and you can hand a friend their own copy. Chats, notes, live cards, a project folder, and a page preview sit on a canvas you can pan and zoom. The work is plain files in a vault folder on the machine that runs that copy.
+
+There is no account and no payment. One running copy is one person’s workspace. A friend who installs Host gets an empty vault of their own. Their chats and project files stay on their computer.
 
 The first canvas, Studio, is a sample project called Northline, a trail journal. Ask the Pricing agent to change the page and the preview updates from the saved file. An arrow carries a finished answer to the Changelog agent.
 
@@ -56,4 +58,4 @@ npm run desktop
 
 ## Not in 0.1
 
-Voice typing, a phone remote, an element picker, per-agent git worktrees, and a plugin marketplace are not in this version. The parts above are the ones that run.
+Voice typing, a phone remote, an element picker, and per-agent git worktrees are not in this version. The built-in parts are switches in Settings. The parts above are the ones that run.

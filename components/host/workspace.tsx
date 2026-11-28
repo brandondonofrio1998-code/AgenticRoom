@@ -223,7 +223,7 @@ export function Workspace() {
       <div className="px-4 py-4">
         <p className="font-heading text-2xl tracking-tight">Host</p>
         <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
-          Agents side by side. The work stays as files in a folder on this machine.
+          Free. You run it, and a friend can run their own copy. Files stay in a folder on that machine.
         </p>
       </div>
       <Separator />
@@ -276,7 +276,7 @@ export function Workspace() {
         </nav>
       </ScrollArea>
       <Separator />
-      <p className="px-4 py-3 text-[12px] text-muted-foreground">Host {state.version}</p>
+      <p className="px-4 py-3 text-[12px] text-muted-foreground">Free · Host {state.version}</p>
     </div>
   );
 
@@ -288,8 +288,8 @@ export function Workspace() {
         </Button>
         <div className="min-w-0">
           <h1 className="font-heading text-xl leading-none">{state.canvas.name}</h1>
-          <p className="hidden max-w-md truncate text-[12px] text-muted-foreground sm:block">
-            Pricing edits Northline. The arrow carries a finished answer to Changelog.
+          <p className="hidden max-w-xl truncate text-[12px] text-muted-foreground sm:block">
+            Free, on this machine. Pricing edits the sample page, then the arrow carries the answer to Changelog.
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">

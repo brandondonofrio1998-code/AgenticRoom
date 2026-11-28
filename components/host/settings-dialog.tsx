@@ -68,7 +68,7 @@ export function SettingsDialog({
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Host runs on this machine. Files stay in the vault folder. A model is optional.
+            Host is free. There is no account and no payment. Files stay in the vault folder on this machine. A friend gets their own copy, and their files stay on their computer. A model is optional.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm">

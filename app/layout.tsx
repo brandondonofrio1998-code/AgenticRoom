@@ -15,7 +15,7 @@ const fraunces = Fraunces({
 
 export const metadata: Metadata = {
   title: "Host",
-  description: "A local canvas for running your coding agents side by side.",
+  description: "A free local canvas for running your coding agents side by side.",
   applicationName: "Host",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon-192.png", apple: "/icon-192.png" },

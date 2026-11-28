@@ -1,6 +1,8 @@
 # How this canvas works
 
-Studio holds the Northline project. Pricing can edit the page. When it finishes, the arrow carries the answer to Changelog.
+Host is free. You run it, and a friend can run their own copy. Each copy keeps its files on that machine.
+
+Studio holds the Northline project, a sample trail journal. The price on that page belongs to the sample. Pricing can edit it. When it finishes, the arrow carries the answer to Changelog.
 
 Try one of these in Pricing:
 
