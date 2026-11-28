@@ -1,13 +1,14 @@
 {
   "id": "changelog",
-  "title": "Changelog",
+  "title": "ChatGPT",
+  "agent": "chatgpt",
   "projectId": "northline",
   "status": "idle",
   "messages": [
     {
       "id": "changelog-a",
       "role": "assistant",
-      "text": "Send me a change from Pricing, or tell me what the release notes should say. I write the changelog line on the page.",
+      "text": "This column is ChatGPT. Send me a change from Claude, or tell me what the release line on the sample page should say.",
       "at": "2026-11-27T15:11:00.000Z",
       "steps": []
     }

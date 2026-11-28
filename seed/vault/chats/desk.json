@@ -1,13 +1,14 @@
 {
   "id": "desk",
-  "title": "Desk",
+  "title": "Gemini",
+  "agent": "gemini",
   "projectId": "northline",
   "status": "idle",
   "messages": [
     {
       "id": "desk-a",
       "role": "assistant",
-      "text": "Desk stays with the canvas. Ask for a card, a note, another agent, or a change to the Northline page.",
+      "text": "This column is Gemini. Ask for a card, a note, or a change to the sample Northline page.",
       "at": "2026-11-27T15:12:00.000Z",
       "steps": []
     }

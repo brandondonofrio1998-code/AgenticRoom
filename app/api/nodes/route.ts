@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     } else if (kind === "card") {
       const title = String(body.title || "Project pulse").slice(0, 48);
       const cardPath = `cards/pulse-${id}.html`;
-      writeText(cardPath, pulseCard(title, ["Ask Desk to fill this in from the project."]));
+      writeText(cardPath, pulseCard(title, ["Ask Gemini to fill this in from the project."]));
       node = base(kind, title, { cardPath, w: 320, h: 240 });
     } else if (kind === "terminal") {
       node = base(kind, "Terminal", { projectId: project?.id, w: 320, h: 260 });

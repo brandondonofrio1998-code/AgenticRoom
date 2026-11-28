@@ -1,3 +1,4 @@
+import { replyWithAccount } from "@/lib/accounts/connect";
 import { planTurn } from "@/lib/agent/plan";
 import { allowedModelUrl } from "@/lib/providers";
 import { inside } from "@/lib/paths";
@@ -114,7 +115,7 @@ export async function runAgent(input: {
     steps.push({ label: result.ok ? "Finished" : "Could not finish", detail: plan.terminal });
   }
 
-  reply = await maybeAskProvider(input.settings, input.prompt, reply, steps, project?.folder);
+  reply = await maybeAskProvider(chat, input.settings, input.prompt, reply, steps, project?.folder);
 
   const next: ChatDoc = {
     ...readChat(input.chatId),
@@ -146,12 +147,39 @@ function placeFresh(canvasId: string, node: CanvasNode): CanvasDoc {
 }
 
 async function maybeAskProvider(
+  chat: ChatDoc,
   settings: Settings,
   prompt: string,
   localReply: string,
   steps: { label: string; detail: string }[],
   projectFolder: string | undefined,
 ): Promise<string> {
+  if (chat.agent && chat.agent !== "cursor") {
+    const cwd = projectFolder ? inside(vaultRoot(), projectFolder) : vaultRoot();
+    try {
+      const spoken = await replyWithAccount(chat.agent, prompt, localReply, cwd);
+      if (!spoken.connected) {
+        steps.push({
+          label: `${chat.title} is not signed in`,
+          detail: "Connect it under Accounts. The local worker still answered.",
+        });
+        return localReply;
+      }
+      if (!spoken.text) {
+        steps.push({ label: `${chat.title} did not answer`, detail: "Kept the local worker's edit" });
+        return localReply;
+      }
+      steps.push({ label: `Asked ${chat.title}`, detail: "Signed-in account" });
+      return `${localReply}\n\n${spoken.text}`;
+    } catch (error) {
+      steps.push({
+        label: `${chat.title} did not answer`,
+        detail: error instanceof Error ? error.message : "Kept the local worker's edit",
+      });
+      return localReply;
+    }
+  }
+
   if (settings.provider === "local") return localReply;
 
   if (settings.provider === "compatible") {

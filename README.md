@@ -4,7 +4,7 @@ Host is a free local workspace for running coding agents side by side. You use i
 
 There is no account and no payment. One running copy is one person’s workspace. A friend who installs Host gets an empty vault of their own. Their chats and project files stay on their computer.
 
-The first canvas, Studio, is a sample project called Northline, a trail journal. Ask the Pricing agent to change the page and the preview updates from the saved file. An arrow carries a finished answer to the Changelog agent.
+The first canvas, Studio, is a sample project called Northline, a trail journal. The columns named Claude, ChatGPT, and Gemini are examples so you can see real agent names side by side. Ask Claude to change the page and the preview updates from the saved file. An arrow carries a finished answer to ChatGPT.
 
 ## Run it
 
@@ -31,13 +31,19 @@ The vault is created at `data/vault` the first time Host starts, copied from `se
 - Run `ls` in the project terminal. `git` and `npm` run only when that project has its own `.git` or `package.json`.
 - Check for updates from the version button. Host compares its version with `seed/update-feed.json`.
 
-## Bring your own model
+## Accounts
 
-Settings → Agent:
+The left list has an Accounts section:
 
-- **Local worker** is the default. It edits files it understands and does not call out.
-- **OpenAI-compatible** talks to Ollama on this machine (`http://127.0.0.1:11434/v1`), or to OpenAI, OpenRouter, Groq, xAI, or Gemini over https. The key stays in the vault and is not sent back to the browser.
-- **Claude CLI** and **Codex CLI** run only when `HOST_ALLOW_CLI=1` and those commands are on `PATH`. Host still applies the local edit, then adds the CLI’s reply.
+- **ChatGPT** uses Sign in with ChatGPT, then lists the models on that plan. ChatGPT does not tell other apps a remaining percent. If a request hits the plan limit, the row says the limit is reached.
+- **Grok** uses your xAI sign-in. A SuperGrok or X Premium plan shows how much of the weekly pool is left.
+- **Claude** opens Claude Code’s own sign-in. Host does not keep that password. Claude does not give other apps a remaining percent; `/usage` in Claude Code does.
+- **Gemini, Deepseek, and Kimi** take an API key kept in the vault. Deepseek and Kimi show the account balance. Gemini does not report a remaining percent.
+- **Cursor** keeps its usage inside Cursor. Host cannot sign into that subscription.
+
+Each conversation has an account menu. The local worker still edits the sample page, then the signed-in model adds its reply.
+
+Settings → Agent still has a local worker, an OpenAI-compatible endpoint (Ollama, or a key for OpenAI, OpenRouter, Groq, xAI, or Gemini), and the Claude or Codex CLIs when `HOST_ALLOW_CLI=1`.
 
 ## This phone, and Windows, Mac, and Linux
 

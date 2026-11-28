@@ -87,7 +87,7 @@ export function SettingsDialog({
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Host is free. There is no account and no payment. Files stay in the vault folder on this machine. A friend gets their own copy, and their files stay on their computer. A model is optional.
+            Host is free. There is no Host account and no payment. Sign in to Claude, ChatGPT, and Grok from Accounts in the left list, and connect Gemini, Deepseek, or Kimi with an API key. A remaining percent shows only when that service reports one. Files stay on this machine.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm">

@@ -30,7 +30,7 @@
     {
       "id": "node-pricing",
       "kind": "chat",
-      "title": "Pricing",
+      "title": "Claude",
       "x": 384,
       "y": 28,
       "w": 380,
@@ -53,7 +53,7 @@
     {
       "id": "node-changelog",
       "kind": "chat",
-      "title": "Changelog",
+      "title": "ChatGPT",
       "x": 800,
       "y": 28,
       "w": 380,

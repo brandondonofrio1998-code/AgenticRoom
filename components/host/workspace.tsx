@@ -24,9 +24,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { AccountsSection } from "@/components/host/accounts";
 import { NodeBody } from "@/components/host/nodes";
 import { SettingsDialog, UpdateDialog } from "@/components/host/settings-dialog";
-import type { CanvasNode, HostState, UpdateStatus } from "@/lib/types";
+import type { AccountPublic, CanvasNode, HostState, UpdateStatus } from "@/lib/types";
 
 type Pane =
   | { id: string; kind: "chat"; chatId: string }
@@ -53,7 +54,13 @@ export function Workspace() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<AccountPublic[]>([]);
   const [installHint, setInstallHint] = useState(false);
+
+  const loadAccounts = useCallback(async (refresh = false) => {
+    const payload = await request<{ accounts: AccountPublic[] }>(`/api/accounts${refresh ? "?refresh=1" : ""}`);
+    setAccounts(payload.accounts);
+  }, []);
 
   const load = useCallback(async (canvasId?: string) => {
     const query = canvasId ? `?canvas=${encodeURIComponent(canvasId)}` : "";
@@ -67,6 +74,7 @@ export function Workspace() {
     load()
       .catch((err: unknown) => setError(err instanceof Error ? err.message : "Host could not open the vault."))
       .finally(() => setLoading(false));
+    loadAccounts().catch(() => undefined);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
@@ -75,7 +83,15 @@ export function Workspace() {
     const narrow = window.matchMedia("(max-width: 800px)").matches;
     if (!dismissed && !installed && narrow) setInstallHint(true);
     if (window.localStorage.getItem(RAIL_KEY) === "0") setRailOpen(false);
-  }, [load]);
+  }, [load, loadAccounts]);
+
+  useEffect(() => {
+    if (!accounts.some((account) => account.waiting)) return;
+    const timer = window.setInterval(() => {
+      loadAccounts().catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [accounts, loadAccounts]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = state?.settings.theme || "phosphor";
@@ -280,6 +296,7 @@ export function Workspace() {
       <Separator />
       <ScrollArea className="min-h-0 flex-1">
         <nav className="space-y-4 px-3 py-3">
+          <AccountsSection accounts={accounts} onChange={(next) => setAccounts(next)} />
           <section>
             <h2 className="px-1 text-[11px] tracking-widest text-primary/80 uppercase">Conversations</h2>
             <ul className="mt-1">
@@ -482,7 +499,34 @@ export function Workspace() {
               <header className="flex items-center gap-2 border-b px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-heading text-lg text-primary">{paneTitle(state, pane)}</p>
-                  <p className="text-[10px] tracking-widest text-muted-foreground uppercase">{pane.kind}</p>
+                  {pane.kind === "chat" ? (
+                    <select
+                      aria-label={`Account for ${paneTitle(state, pane)}`}
+                      className="max-w-full bg-transparent text-[11px] text-muted-foreground"
+                      value={state.chats.find((chat) => chat.id === pane.chatId)?.agent || ""}
+                      onChange={(event) => {
+                        void request<HostState>("/api/chats", {
+                          method: "POST",
+                          body: JSON.stringify({
+                            chatId: pane.chatId,
+                            canvasId: state.canvas.id,
+                            agent: event.target.value,
+                          }),
+                        }).then(setState).catch((err: unknown) => {
+                          setBanner(err instanceof Error ? err.message : "Could not change that account.");
+                        });
+                      }}
+                    >
+                      <option value="">Local worker</option>
+                      {accounts.filter((account) => account.id !== "cursor").map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name}{account.signedIn ? "" : " · sign in"}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-[10px] tracking-widest text-muted-foreground uppercase">{pane.kind}</p>
+                  )}
                 </div>
                 <Button variant="ghost" size="icon-xs" aria-label={`Close ${paneTitle(state, pane)}`} onClick={() => closePane(pane.id)}>
                   <X />
@@ -680,9 +724,9 @@ function noteNode(state: HostState, notePath: string): CanvasNode {
 }
 
 function chatHint(id: string): string {
-  if (id === "pricing") return "Sample agent. Edits the Northline page.";
-  if (id === "changelog") return "Sample agent. Writes the release line.";
-  if (id === "desk") return "Sample agent. Starts a card, a note, or another chat.";
+  if (id === "pricing") return "Sample column for Claude.";
+  if (id === "changelog") return "Sample column for ChatGPT.";
+  if (id === "desk") return "Sample column for Gemini.";
   return "";
 }
 

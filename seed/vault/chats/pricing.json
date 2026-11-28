@@ -1,6 +1,7 @@
 {
   "id": "pricing",
-  "title": "Pricing",
+  "title": "Claude",
+  "agent": "claude",
   "projectId": "northline",
   "status": "idle",
   "messages": [

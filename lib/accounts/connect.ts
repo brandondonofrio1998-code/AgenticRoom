@@ -1,0 +1,512 @@
+import { spawn } from "child_process";
+import { commandExists, runProcess } from "@/lib/terminal";
+import { deepseekBalance, grokRemaining, kimiBalance, listedModels } from "@/lib/accounts/meters";
+import { listenForCallback, pkceChallenge, postForm, publicFailure, randomToken, verifyIdToken } from "@/lib/accounts/oauth";
+import { presentAccounts } from "@/lib/accounts/present";
+import { readAccounts, writeAccounts, type AccountFile, type KeySecret, type TokenSecret } from "@/lib/accounts/secrets";
+import type { AccountPublic, AgentId, UsageView } from "@/lib/types";
+
+const waiting = new Set<AgentId>();
+const errors = new Map<AgentId, string>();
+let usageCache: { at: number; usage: Partial<Record<AgentId, UsageView>> } = { at: 0, usage: {} };
+let claudeCache: { at: number; installed: boolean; signedIn: boolean } = { at: 0, installed: false, signedIn: false };
+
+const CHATGPT_AUTH = "https://auth.openai.com/api/accounts/authorize";
+const CHATGPT_TOKEN = "https://auth.openai.com/api/accounts/oauth/token";
+const CHATGPT_JWKS = "https://auth.openai.com/.well-known/jwks.json";
+const GROK_CLIENT = "b1a00492-073a-47ea-816f-4c329264a828";
+const GROK_AUTH = "https://auth.x.ai/oauth2/authorize";
+const GROK_TOKEN = "https://auth.x.ai/oauth2/token";
+const GROK_JWKS = "https://auth.x.ai/.well-known/jwks.json";
+
+export async function listAccounts(refresh = false): Promise<AccountPublic[]> {
+  const file = readAccounts();
+  const claude = await claudeState();
+  if (refresh || Date.now() - usageCache.at > 45000) {
+    usageCache = { at: Date.now(), usage: await collectUsage(file) };
+  }
+  return presentAccounts(file, {
+    claudeInstalled: claude.installed,
+    claudeSignedIn: claude.signedIn,
+    usage: usageCache.usage,
+    waiting: {
+      claude: waiting.has("claude"),
+      chatgpt: waiting.has("chatgpt"),
+      grok: waiting.has("grok"),
+    },
+    errors: {
+      claude: errors.get("claude") || null,
+      chatgpt: errors.get("chatgpt") || null,
+      grok: errors.get("grok") || null,
+      gemini: errors.get("gemini") || null,
+      deepseek: errors.get("deepseek") || null,
+      kimi: errors.get("kimi") || null,
+    },
+  });
+}
+
+export async function beginSignIn(provider: "chatgpt" | "grok"): Promise<string> {
+  if (waiting.has(provider)) throw new Error("A sign-in is already open for that account.");
+  errors.delete(provider);
+  waiting.add(provider);
+  try {
+    return provider === "chatgpt" ? await beginChatGpt() : await beginGrok();
+  } catch (error) {
+    waiting.delete(provider);
+    const message = error instanceof Error ? error.message : "Could not start sign-in.";
+    errors.set(provider, message);
+    throw error;
+  }
+}
+
+export function launchClaudeLogin(): string {
+  if (!commandExists("claude")) {
+    const message = "Claude Code is not installed on this machine.";
+    errors.set("claude", message);
+    return message;
+  }
+  errors.delete("claude");
+  const child = spawn("claude", ["auth", "login"], { detached: true, stdio: "ignore" });
+  child.on("error", () => errors.set("claude", "Claude Code did not open its sign-in."));
+  child.unref();
+  return "Claude Code is opening its own sign-in. Host never sees that password. Choose Check again when it finishes.";
+}
+
+export async function checkClaude(): Promise<void> {
+  claudeCache.at = 0;
+  const state = await claudeState();
+  const file = readAccounts();
+  file.claudeReady = state.signedIn;
+  writeAccounts(file);
+  if (!state.installed) errors.set("claude", "Claude Code is not installed on this machine.");
+  else if (!state.signedIn) errors.set("claude", "Claude Code is not signed in yet.");
+  else errors.delete("claude");
+}
+
+export async function saveKey(provider: "gemini" | "deepseek" | "kimi", apiKey: string): Promise<void> {
+  const key = apiKey.trim();
+  if (key.length < 8 || key.length > 400) throw new Error("That key does not look usable.");
+  const models = await modelsForKey(provider, key);
+  const file = readAccounts();
+  const next: KeySecret = { apiKey: key, model: models[0]?.id || null, models };
+  if (provider === "gemini") file.gemini = next;
+  if (provider === "deepseek") file.deepseek = next;
+  if (provider === "kimi") file.kimi = next;
+  writeAccounts(file);
+  errors.delete(provider);
+  usageCache.at = 0;
+}
+
+export function chooseModel(provider: AgentId, model: string): void {
+  const file = readAccounts();
+  const secret = provider === "chatgpt" ? file.chatgpt
+    : provider === "grok" ? file.grok
+      : provider === "gemini" ? file.gemini
+        : provider === "deepseek" ? file.deepseek
+          : provider === "kimi" ? file.kimi
+            : null;
+  if (!secret) throw new Error("Sign in before choosing a model.");
+  if (!secret.models.some((item) => item.id === model)) throw new Error("That model is not on this account.");
+  secret.model = model;
+  writeAccounts(file);
+}
+
+export function signOut(provider: AgentId): void {
+  const file = readAccounts();
+  if (provider === "claude") file.claudeReady = false;
+  if (provider === "chatgpt") delete file.chatgpt;
+  if (provider === "grok") delete file.grok;
+  if (provider === "gemini") delete file.gemini;
+  if (provider === "deepseek") delete file.deepseek;
+  if (provider === "kimi") delete file.kimi;
+  writeAccounts(file);
+  errors.delete(provider);
+  usageCache.at = 0;
+}
+
+export async function replyWithAccount(
+  agent: AgentId,
+  prompt: string,
+  localReply: string,
+  cwd: string,
+): Promise<{ connected: boolean; text: string | null }> {
+  const file = readAccounts();
+  if (agent === "claude") {
+    if (!file.claudeReady) return { connected: false, text: null };
+    return { connected: true, text: await claudeReply(file, prompt, localReply, cwd) };
+  }
+  if (agent === "chatgpt") {
+    if (!file.chatgpt) return { connected: false, text: null };
+    return { connected: true, text: await tokenReply(file, "chatgpt", prompt, localReply) };
+  }
+  if (agent === "grok") {
+    if (!file.grok) return { connected: false, text: null };
+    return { connected: true, text: await tokenReply(file, "grok", prompt, localReply) };
+  }
+  if (agent === "gemini") {
+    if (!file.gemini) return { connected: false, text: null };
+    return { connected: true, text: await geminiReply(file.gemini, prompt, localReply) };
+  }
+  if (agent === "deepseek") {
+    if (!file.deepseek) return { connected: false, text: null };
+    return { connected: true, text: await chatReply("https://api.deepseek.com/chat/completions", file.deepseek, prompt, localReply) };
+  }
+  if (agent === "kimi") {
+    if (!file.kimi) return { connected: false, text: null };
+    return { connected: true, text: await chatReply("https://api.moonshot.ai/v1/chat/completions", file.kimi, prompt, localReply) };
+  }
+  return { connected: false, text: null };
+}
+
+async function beginChatGpt(): Promise<string> {
+  const file = readAccounts();
+  const verifier = randomToken();
+  const state = randomToken(16);
+  const nonce = randomToken(16);
+  const loop = listenForCallback("/auth/callback", state, 0, 180000);
+  void loop.result.catch(() => undefined);
+  const clientId = file.chatgpt?.clientId || "dynamic_agent_client";
+  const port = await loop.ready;
+  const redirectUri = `http://127.0.0.1:${port}/auth/callback`;
+  void finishChatGpt(loop.result, { verifier, nonce, redirectUri, clientId, hostId: file.hostId });
+  const url = new URL(CHATGPT_AUTH);
+  const params = new URLSearchParams({
+    client_id: clientId,
+    response_type: "code",
+    redirect_uri: redirectUri,
+    scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+    resource: "https://api.openai.com/v1",
+    state,
+    nonce,
+    code_challenge_method: "S256",
+    code_challenge: pkceChallenge(verifier),
+    ext_agent_host_id: file.hostId,
+  });
+  if (clientId === "dynamic_agent_client") params.set("agent_name_hint", "Host");
+  url.search = params.toString();
+  return url.toString();
+}
+
+async function finishChatGpt(
+  result: Promise<URL>,
+  pending: { verifier: string; nonce: string; redirectUri: string; clientId: string; hostId: string },
+): Promise<void> {
+  try {
+    const url = await result;
+    const issued = url.searchParams.get("client_id") || pending.clientId;
+    if (issued === "dynamic_agent_client") throw new Error("ChatGPT did not finish registering Host.");
+    const token = await postForm(CHATGPT_TOKEN, {
+      grant_type: "authorization_code",
+      client_id: issued,
+      code: url.searchParams.get("code") || "",
+      code_verifier: pending.verifier,
+      redirect_uri: pending.redirectUri,
+      resource: "https://api.openai.com/v1",
+    });
+    const idToken = String(token.id_token || "");
+    const payload = await verifyIdToken(idToken, {
+      issuer: "https://auth.openai.com",
+      audience: issued,
+      nonce: pending.nonce,
+    }, CHATGPT_JWKS);
+    const scopes = String(token.scope || "").split(/\s+/);
+    if (!scopes.includes("chatgpt.tokens.use.direct")) {
+      throw new Error("ChatGPT signed you in, but the plan was not shared with Host.");
+    }
+    const accessToken = String(token.access_token || "");
+    const models = await modelList("https://api.openai.com/v1/models", accessToken);
+    const file = readAccounts();
+    file.chatgpt = {
+      clientId: issued,
+      subject: String(payload.sub || ""),
+      email: typeof payload.email === "string" ? payload.email : "",
+      name: typeof payload.name === "string" ? payload.name : "",
+      idToken,
+      accessToken,
+      refreshToken: String(token.refresh_token || ""),
+      expiresAt: Date.now() + Number(token.expires_in || 3600) * 1000,
+      scopes,
+      model: models[0]?.id || null,
+      models,
+      limitReached: false,
+    };
+    writeAccounts(file);
+    errors.delete("chatgpt");
+    usageCache.at = 0;
+  } catch (error) {
+    errors.set("chatgpt", error instanceof Error ? error.message : "ChatGPT sign-in failed.");
+  } finally {
+    waiting.delete("chatgpt");
+  }
+}
+
+async function beginGrok(): Promise<string> {
+  const verifier = randomToken();
+  const state = randomToken(16);
+  const nonce = randomToken(16);
+  const loop = listenForCallback("/callback", state, 56121, 180000);
+  void loop.result.catch(() => undefined);
+  let port = 0;
+  try {
+    port = await loop.ready;
+  } catch {
+    throw new Error("Grok sign-in needs port 56121, and it is already in use.");
+  }
+  if (port !== 56121) throw new Error("Grok sign-in needs port 56121, and it is already in use.");
+  const redirectUri = "http://127.0.0.1:56121/callback";
+  const challenge = pkceChallenge(verifier);
+  const url = new URL(GROK_AUTH);
+  url.search = new URLSearchParams({
+    client_id: GROK_CLIENT,
+    response_type: "code",
+    redirect_uri: redirectUri,
+    scope: "openid profile email offline_access grok-cli:access api:access",
+    state,
+    nonce,
+    code_challenge_method: "S256",
+    code_challenge: challenge,
+    plan: "generic",
+    referrer: "host",
+  }).toString();
+  void finishGrok(loop.result, { verifier, challenge, nonce, redirectUri });
+  return url.toString();
+}
+
+async function finishGrok(
+  result: Promise<URL>,
+  pending: { verifier: string; challenge: string; nonce: string; redirectUri: string },
+): Promise<void> {
+  try {
+    const url = await result;
+    const token = await postForm(GROK_TOKEN, {
+      grant_type: "authorization_code",
+      client_id: GROK_CLIENT,
+      code: url.searchParams.get("code") || "",
+      redirect_uri: pending.redirectUri,
+      code_verifier: pending.verifier,
+      code_challenge: pending.challenge,
+      code_challenge_method: "S256",
+    });
+    const idToken = String(token.id_token || "");
+    const payload = idToken
+      ? await verifyIdToken(idToken, { issuer: "https://auth.x.ai", audience: GROK_CLIENT, nonce: pending.nonce }, GROK_JWKS)
+      : {};
+    const accessToken = String(token.access_token || "");
+    const models = await modelList("https://api.x.ai/v1/models", accessToken);
+    const file = readAccounts();
+    file.grok = {
+      email: typeof payload.email === "string" ? payload.email : "",
+      name: typeof payload.name === "string" ? payload.name : "",
+      accessToken,
+      refreshToken: String(token.refresh_token || ""),
+      expiresAt: Date.now() + Number(token.expires_in || 3600) * 1000,
+      model: models.find((item) => item.id.includes("grok"))?.id || models[0]?.id || null,
+      models,
+    };
+    writeAccounts(file);
+    errors.delete("grok");
+    usageCache.at = 0;
+  } catch (error) {
+    errors.set("grok", error instanceof Error ? error.message : "Grok sign-in failed.");
+  } finally {
+    waiting.delete("grok");
+  }
+}
+
+async function collectUsage(file: AccountFile): Promise<Partial<Record<AgentId, UsageView>>> {
+  const usage: Partial<Record<AgentId, UsageView>> = {};
+  if (file.grok?.accessToken) {
+    try {
+      const token = await freshToken(file, "grok");
+      const response = await fetch("https://cli-chat-proxy.grok.com/v1/billing?format=credits", {
+        headers: { authorization: `Bearer ${token}`, "x-xai-token-auth": "xai-grok-cli" },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.ok) usage.grok = grokRemaining(await response.json());
+    } catch {
+      usage.grok = { remainingPercent: null, summary: "Usage unavailable", detail: "Grok did not report the weekly pool just now." };
+    }
+  }
+  if (file.deepseek?.apiKey) {
+    try {
+      const response = await fetch("https://api.deepseek.com/user/balance", {
+        headers: { authorization: `Bearer ${file.deepseek.apiKey}`, accept: "application/json" },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.ok) usage.deepseek = deepseekBalance(await response.json());
+    } catch {
+      usage.deepseek = { remainingPercent: null, summary: "Balance unavailable", detail: "Deepseek did not report a balance just now." };
+    }
+  }
+  if (file.kimi?.apiKey) {
+    try {
+      const response = await fetch("https://api.moonshot.ai/v1/users/me/balance", {
+        headers: { authorization: `Bearer ${file.kimi.apiKey}`, accept: "application/json" },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.ok) usage.kimi = kimiBalance(await response.json());
+    } catch {
+      usage.kimi = { remainingPercent: null, summary: "Balance unavailable", detail: "Kimi did not report a balance just now." };
+    }
+  }
+  return usage;
+}
+
+async function modelsForKey(provider: "gemini" | "deepseek" | "kimi", key: string): Promise<{ id: string; name: string }[]> {
+  if (provider === "gemini") {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`, {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw new Error(publicFailure(response.status, await response.text()));
+    return listedModels(await response.json());
+  }
+  const url = provider === "deepseek" ? "https://api.deepseek.com/models" : "https://api.moonshot.ai/v1/models";
+  return modelList(url, key);
+}
+
+async function modelList(url: string, token: string): Promise<{ id: string; name: string }[]> {
+  const response = await fetch(url, {
+    headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) return [];
+  return listedModels(await response.json());
+}
+
+async function freshToken(file: AccountFile, provider: "chatgpt" | "grok"): Promise<string> {
+  const secret = provider === "chatgpt" ? file.chatgpt : file.grok;
+  if (!secret) throw new Error("That account is not signed in.");
+  if (secret.expiresAt > Date.now() + 60000) return secret.accessToken;
+  const token = provider === "chatgpt"
+    ? await postForm(CHATGPT_TOKEN, {
+      grant_type: "refresh_token",
+      client_id: secret.clientId || "",
+      refresh_token: secret.refreshToken,
+      resource: "https://api.openai.com/v1",
+    })
+    : await postForm(GROK_TOKEN, {
+      grant_type: "refresh_token",
+      client_id: GROK_CLIENT,
+      refresh_token: secret.refreshToken,
+    });
+  secret.accessToken = String(token.access_token || secret.accessToken);
+  if (token.refresh_token) secret.refreshToken = String(token.refresh_token);
+  secret.expiresAt = Date.now() + Number(token.expires_in || 3600) * 1000;
+  writeAccounts(file);
+  return secret.accessToken;
+}
+
+async function tokenReply(file: AccountFile, provider: "chatgpt" | "grok", prompt: string, localReply: string): Promise<string | null> {
+  const secret = provider === "chatgpt" ? file.chatgpt : file.grok;
+  if (!secret?.model) return null;
+  const token = await freshToken(file, provider);
+  if (provider === "grok") return chatReply("https://api.x.ai/v1/chat/completions", { ...secret, apiKey: token }, prompt, localReply);
+  return chatGptReply(file, token, secret, prompt, localReply);
+}
+
+async function chatGptReply(file: AccountFile, token: string, secret: TokenSecret, prompt: string, localReply: string): Promise<string | null> {
+  const response = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: secret.model,
+      input: [{ role: "user", content: `${prompt}\n\nLocal result: ${localReply}` }],
+      store: false,
+      stream: true,
+    }),
+    signal: AbortSignal.timeout(45000),
+  });
+  if (response.status === 429) {
+    if (file.chatgpt) file.chatgpt.limitReached = true;
+    writeAccounts(file);
+    usageCache.at = 0;
+    throw new Error("ChatGPT limit reached. The reset time stays in ChatGPT settings.");
+  }
+  if (!response.ok || !response.body) return null;
+  let text = "";
+  let completed = false;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      try {
+        const event = JSON.parse(data) as { type?: string; delta?: string };
+        if (event.type === "response.output_text.delta" && event.delta) text += event.delta;
+        if (event.type === "response.completed") completed = true;
+        if (event.type === "response.failed") return null;
+      } catch {
+        continue;
+      }
+    }
+  }
+  return completed ? text.trim() || null : null;
+}
+
+async function chatReply(url: string, secret: { apiKey: string; model: string | null }, prompt: string, localReply: string): Promise<string | null> {
+  if (!secret.model) return null;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${secret.apiKey}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: secret.model,
+      messages: [
+        { role: "system", content: "You are an agent inside Host. The local worker already edited files when it could. Add a short note. Do not invent file changes." },
+        { role: "user", content: `${prompt}\n\nLocal result: ${localReply}` },
+      ],
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) return null;
+  const body = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+  return body.choices?.[0]?.message?.content?.trim() || null;
+}
+
+async function geminiReply(secret: KeySecret, prompt: string, localReply: string): Promise<string | null> {
+  if (!secret.model) return null;
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(secret.model)}:generateContent?key=${encodeURIComponent(secret.apiKey)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: `${prompt}\n\nLocal result: ${localReply}` }] }],
+      }),
+      signal: AbortSignal.timeout(30000),
+    },
+  );
+  if (!response.ok) return null;
+  const body = (await response.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  return body.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim() || null;
+}
+
+async function claudeReply(file: AccountFile, prompt: string, localReply: string, cwd: string): Promise<string | null> {
+  if (!file.claudeReady || !commandExists("claude")) return null;
+  const result = await runProcess("claude", ["-p", `${prompt}\n\nLocal result: ${localReply}`], cwd, 60000);
+  return result.ok ? result.output.trim() || null : null;
+}
+
+async function claudeState(): Promise<{ installed: boolean; signedIn: boolean }> {
+  if (Date.now() - claudeCache.at < 20000) return claudeCache;
+  const installed = commandExists("claude");
+  if (!installed) {
+    claudeCache = { at: Date.now(), installed: false, signedIn: false };
+    return claudeCache;
+  }
+  const result = await runProcess("claude", ["auth", "status", "--text"], process.cwd(), 8000);
+  const text = result.output.toLowerCase();
+  const signedIn = /sign-in:|signed in|logged in/.test(text) && !/not signed|not logged/.test(text);
+  claudeCache = { at: Date.now(), installed: true, signedIn };
+  return claudeCache;
+}

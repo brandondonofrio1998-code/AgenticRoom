@@ -3,6 +3,7 @@ import path from "path";
 import { inside, safeId } from "@/lib/paths";
 import { compareSemver } from "@/lib/semver";
 import type {
+  AgentId,
   CanvasDoc,
   CanvasNode,
   ChatDoc,
@@ -44,6 +45,7 @@ export function ensureVault(): string {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.cpSync(seedRoot(), dest, { recursive: true });
   }
+  migrateSampleAgents(dest);
   return dest;
 }
 
@@ -302,6 +304,55 @@ function clamp(value: number, min: number, max: number): number {
 
 function isProvider(value: unknown): value is ProviderId {
   return value === "local" || value === "compatible" || value === "claude" || value === "codex";
+}
+
+const SAMPLE_AGENTS: Record<string, { title: string; agent: AgentId; from: string }> = {
+  pricing: { title: "Claude", agent: "claude", from: "Pricing" },
+  changelog: { title: "ChatGPT", agent: "chatgpt", from: "Changelog" },
+  desk: { title: "Gemini", agent: "gemini", from: "Desk" },
+};
+
+function migrateSampleAgents(dest: string): void {
+  for (const [id, sample] of Object.entries(SAMPLE_AGENTS)) {
+    const file = path.join(dest, "chats", `${id}.json`);
+    if (!fs.existsSync(file)) continue;
+    const chat = JSON.parse(fs.readFileSync(file, "utf8")) as ChatDoc;
+    let changed = false;
+    if (chat.title === sample.from) {
+      chat.title = sample.title;
+      changed = true;
+    }
+    if (!chat.agent) {
+      chat.agent = sample.agent;
+      changed = true;
+    }
+    for (const message of chat.messages) {
+      const next = message.text
+        .replaceAll("Send me a change from Pricing", "Send me a change from Claude")
+        .replaceAll("Desk stays with the canvas. Ask for a card, a note, another agent, or a change to the Northline page.", "This column is Gemini. Ask for a card, a note, or a change to the sample Northline page.");
+      if (next !== message.text) {
+        message.text = next;
+        changed = true;
+      }
+    }
+    if (changed) fs.writeFileSync(file, JSON.stringify(chat, null, 2) + "\n");
+  }
+  const canvases = path.join(dest, "canvases");
+  if (!fs.existsSync(canvases)) return;
+  for (const name of fs.readdirSync(canvases)) {
+    if (!name.endsWith(".json")) continue;
+    const file = path.join(canvases, name);
+    const canvas = JSON.parse(fs.readFileSync(file, "utf8")) as CanvasDoc;
+    let changed = false;
+    for (const node of canvas.nodes) {
+      const sample = node.chatId ? SAMPLE_AGENTS[node.chatId] : undefined;
+      if (sample && node.title === sample.from) {
+        node.title = sample.title;
+        changed = true;
+      }
+    }
+    if (changed) fs.writeFileSync(file, JSON.stringify(canvas, null, 2) + "\n");
+  }
 }
 
 function isTheme(value: unknown): value is ThemeId {

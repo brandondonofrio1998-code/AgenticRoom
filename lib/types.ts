@@ -8,12 +8,34 @@ export type ChatMessage = {
   steps: Step[];
 };
 
+export type AgentId = "claude" | "chatgpt" | "grok" | "cursor" | "deepseek" | "gemini" | "kimi";
+
 export type ChatDoc = {
   id: string;
   title: string;
   projectId: string | null;
   status: "idle" | "working";
   messages: ChatMessage[];
+  agent?: AgentId;
+};
+
+export type UsageView = {
+  remainingPercent: number | null;
+  summary: string;
+  detail: string;
+};
+
+export type AccountPublic = {
+  id: AgentId;
+  name: string;
+  connect: "oauth" | "key" | "cli" | "none";
+  signedIn: boolean;
+  accountLabel: string | null;
+  models: { id: string; name: string }[];
+  model: string | null;
+  usage: UsageView;
+  waiting: boolean;
+  error: string | null;
 };
 
 export type NodeKind = "chat" | "note" | "card" | "project" | "terminal" | "web";

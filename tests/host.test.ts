@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { deepseekBalance, grokRemaining, kimiBalance, listedModels } from "../lib/accounts/meters";
+import { presentAccounts } from "../lib/accounts/present";
 import { planTurn } from "../lib/agent/plan";
 import { allowedModelUrl } from "../lib/providers";
 import { readSlots } from "../lib/agent/slots";
@@ -23,6 +25,58 @@ test("allows only local or known model hosts", () => {
   assert.equal(allowedModelUrl("https://openrouter.ai/api/v1"), true);
   assert.equal(allowedModelUrl("http://169.254.169.254/v1"), false);
   assert.equal(allowedModelUrl("https://evil.example/v1"), false);
+});
+
+test("reads a remaining percent only when the account reports one", () => {
+  const grok = grokRemaining({ config: { creditUsagePercent: 36, currentPeriod: { end: "2026-12-04" } } });
+  assert.equal(grok.remainingPercent, 64);
+  assert.equal(grok.summary, "64% left");
+  assert.equal(grokRemaining({ config: {} }).remainingPercent, null);
+  assert.equal(grokRemaining({ creditUsagePercent: 0 }).remainingPercent, 100);
+
+  const deepseek = deepseekBalance({ balance_infos: [{ currency: "USD", total_balance: "12.50" }] });
+  assert.equal(deepseek.remainingPercent, null);
+  assert.match(deepseek.summary, /12\.50 USD/);
+
+  const kimi = kimiBalance({ data: { available_balance: 3.5 } });
+  assert.equal(kimi.remainingPercent, null);
+  assert.equal(kimi.summary, "$3.50 left");
+
+  assert.deepEqual(listedModels({ models: [{ slug: "gpt-test", display_name: "GPT Test", visibility: "list" }, { slug: "hidden", visibility: "hidden" }] }), [
+    { id: "gpt-test", name: "GPT Test" },
+  ]);
+});
+
+test("account rows never include secrets", () => {
+  const rows = presentAccounts(
+    {
+      hostId: "urn:uuid:test",
+      claudeReady: false,
+      chatgpt: {
+        email: "person@example.com",
+        name: "Person",
+        accessToken: "secret-access",
+        refreshToken: "secret-refresh",
+        expiresAt: 1,
+        model: "gpt-test",
+        models: [{ id: "gpt-test", name: "GPT Test" }],
+        clientId: "oaiapp_test",
+        subject: "subject",
+        idToken: "secret-id",
+      },
+    },
+    { claudeInstalled: false, claudeSignedIn: false, usage: {}, waiting: {}, errors: {} },
+  );
+  const encoded = JSON.stringify(rows);
+  assert.equal(encoded.includes("secret-access"), false);
+  assert.equal(encoded.includes("secret-refresh"), false);
+  const chatgpt = rows.find((row) => row.id === "chatgpt");
+  assert.equal(chatgpt?.signedIn, true);
+  assert.equal(chatgpt?.accountLabel, "person@example.com");
+  assert.equal(chatgpt?.usage.remainingPercent, null);
+  const cursor = rows.find((row) => row.id === "cursor");
+  assert.equal(cursor?.signedIn, false);
+  assert.match(cursor?.usage.detail || "", /Cursor/);
 });
 
 test("compares versions", () => {
