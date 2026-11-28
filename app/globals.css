@@ -222,6 +222,37 @@
   }
 }
 
+:where(
+  textarea,
+  [contenteditable="true"],
+  input:not([type="button"]):not([type="checkbox"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="image"]):not([type="radio"]):not([type="range"]):not([type="reset"]):not([type="submit"])
+):focus {
+  caret-color: var(--primary);
+  caret-shape: block;
+  animation: host-caret 1.06s step-end infinite;
+}
+
+@keyframes host-caret {
+  from,
+  to {
+    caret-color: var(--primary);
+  }
+  50% {
+    caret-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(
+    textarea,
+    [contenteditable="true"],
+    input:not([type="button"]):not([type="checkbox"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="image"]):not([type="radio"]):not([type="range"]):not([type="reset"]):not([type="submit"])
+  ):focus {
+    animation: none;
+    caret-color: var(--primary);
+  }
+}
+
 .font-heading {
   font-family: var(--font-share-tech), var(--font-jetbrains), ui-monospace, monospace;
   letter-spacing: 0.04em;
