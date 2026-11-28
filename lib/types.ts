@@ -66,6 +66,8 @@ export type PluginFlags = {
 
 export type ProviderId = "local" | "compatible" | "claude" | "codex";
 
+export type ThemeId = "phosphor" | "amber" | "paper" | "signal";
+
 export type Settings = {
   provider: ProviderId;
   compatibleBaseUrl: string;
@@ -73,6 +75,7 @@ export type Settings = {
   compatibleKey: string;
   plugins: PluginFlags;
   updateFeedUrl: string;
+  theme: ThemeId;
 };
 
 export type SettingsPublic = Omit<Settings, "compatibleKey"> & { hasKey: boolean };

@@ -117,6 +117,7 @@ test("agent run writes the page inside a fresh vault", async () => {
       compatibleKey: "",
       plugins: { notes: true, terminal: true, web: true, flows: true, cards: true },
       updateFeedUrl: "",
+      theme: "phosphor",
     },
   });
   const saved = readText(htmlPath);

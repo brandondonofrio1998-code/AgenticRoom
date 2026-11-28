@@ -10,5 +10,6 @@
     "flows": true,
     "cards": true
   },
-  "updateFeedUrl": ""
+  "updateFeedUrl": "",
+  "theme": "phosphor"
 }

@@ -14,6 +14,7 @@ import type {
   ProviderId,
   Settings,
   SettingsPublic,
+  ThemeId,
 } from "@/lib/types";
 import { HOST_VERSION } from "@/lib/version";
 import { checkUpdates } from "@/lib/updates";
@@ -82,6 +83,7 @@ export function readSettings(): Settings {
     compatibleKey: raw.compatibleKey || "",
     plugins: { ...DEFAULT_PLUGINS, ...raw.plugins },
     updateFeedUrl: raw.updateFeedUrl || "",
+    theme: isTheme(raw.theme) ? raw.theme : "phosphor",
   };
 }
 
@@ -99,6 +101,7 @@ export function saveSettings(patch: Partial<Settings> & { compatibleKey?: string
     compatibleModel: patch.compatibleModel ?? current.compatibleModel,
     plugins: { ...current.plugins, ...patch.plugins },
     updateFeedUrl: patch.updateFeedUrl ?? current.updateFeedUrl,
+    theme: isTheme(patch.theme) ? patch.theme : current.theme,
     compatibleKey: current.compatibleKey,
   };
   if (patch.compatibleKey && patch.compatibleKey !== "••••••••") {
@@ -299,6 +302,10 @@ function clamp(value: number, min: number, max: number): number {
 
 function isProvider(value: unknown): value is ProviderId {
   return value === "local" || value === "compatible" || value === "claude" || value === "codex";
+}
+
+function isTheme(value: unknown): value is ThemeId {
+  return value === "phosphor" || value === "amber" || value === "paper" || value === "signal";
 }
 
 export function uniqueRelative(relativePath: string): string {

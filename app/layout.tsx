@@ -31,7 +31,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme="phosphor">
       <body className={`${jetbrains.variable} ${shareTech.variable} antialiased`}>
         <TooltipProvider>{children}</TooltipProvider>
       </body>

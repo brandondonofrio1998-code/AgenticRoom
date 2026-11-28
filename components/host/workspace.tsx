@@ -75,12 +75,19 @@ export function Workspace() {
     const narrow = window.matchMedia("(max-width: 800px)").matches;
     if (!dismissed && !installed && narrow) setInstallHint(true);
     if (window.localStorage.getItem(RAIL_KEY) === "0") setRailOpen(false);
+  }, [load]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = state?.settings.theme || "phosphor";
+  }, [state?.settings.theme]);
+
+  useEffect(() => {
     const query = window.matchMedia("(max-width: 767px)");
     const apply = () => setNarrow(query.matches);
     apply();
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
-  }, [load]);
+  }, []);
 
   useEffect(() => {
     if (!state || panesReady) return;
@@ -282,7 +289,7 @@ export function Workspace() {
                   <li key={chat.id}>
                     <button
                       type="button"
-                      className={`w-full border-l-2 px-2 py-1.5 text-left text-sm ${
+                      className={`w-full border-l-2 px-2 py-1.5 text-left ${
                         open ? "border-primary bg-primary/10 text-primary" : "border-transparent hover:bg-muted"
                       }`}
                       onClick={() => {
@@ -295,7 +302,10 @@ export function Workspace() {
                         setNavOpen(false);
                       }}
                     >
-                      {chat.title}
+                      <span className="block text-sm">{chat.title}</span>
+                      {chatHint(chat.id) && (
+                        <span className="block truncate text-[11px] text-muted-foreground">{chatHint(chat.id)}</span>
+                      )}
                     </button>
                   </li>
                 );
@@ -667,6 +677,13 @@ function noteNode(state: HostState, notePath: string): CanvasNode {
     z: 0,
     notePath,
   };
+}
+
+function chatHint(id: string): string {
+  if (id === "pricing") return "Sample agent. Edits the Northline page.";
+  if (id === "changelog") return "Sample agent. Writes the release line.";
+  if (id === "desk") return "Sample agent. Starts a card, a note, or another chat.";
+  return "";
 }
 
 function paneTitle(state: HostState, pane: Pane): string {

@@ -81,6 +81,95 @@
   --sidebar-accent-foreground: oklch(0.9 0.08 150);
   --sidebar-border: oklch(0.34 0.04 155);
   --sidebar-ring: oklch(0.8 0.16 152);
+  --grid: oklch(0.8 0.16 152 / 0.07);
+}
+
+[data-theme="amber"] {
+  --background: oklch(0.15 0.02 70);
+  --foreground: oklch(0.88 0.04 85);
+  --card: oklch(0.18 0.025 70);
+  --card-foreground: oklch(0.88 0.04 85);
+  --popover: oklch(0.17 0.025 70);
+  --popover-foreground: oklch(0.88 0.04 85);
+  --primary: oklch(0.82 0.14 85);
+  --primary-foreground: oklch(0.16 0.03 70);
+  --secondary: oklch(0.24 0.03 70);
+  --secondary-foreground: oklch(0.88 0.04 85);
+  --muted: oklch(0.22 0.025 70);
+  --muted-foreground: oklch(0.7 0.05 85);
+  --accent: oklch(0.28 0.04 70);
+  --accent-foreground: oklch(0.9 0.06 85);
+  --border: oklch(0.36 0.04 75);
+  --input: oklch(0.3 0.03 75);
+  --ring: oklch(0.82 0.14 85);
+  --sidebar: oklch(0.16 0.025 70);
+  --sidebar-foreground: oklch(0.88 0.04 85);
+  --sidebar-primary: oklch(0.82 0.14 85);
+  --sidebar-primary-foreground: oklch(0.16 0.03 70);
+  --sidebar-accent: oklch(0.24 0.03 70);
+  --sidebar-accent-foreground: oklch(0.9 0.06 85);
+  --sidebar-border: oklch(0.36 0.04 75);
+  --sidebar-ring: oklch(0.82 0.14 85);
+  --grid: oklch(0.82 0.14 85 / 0.08);
+}
+
+[data-theme="paper"] {
+  --background: oklch(0.93 0.018 85);
+  --foreground: oklch(0.28 0.02 55);
+  --card: oklch(0.98 0.008 90);
+  --card-foreground: oklch(0.28 0.02 55);
+  --popover: oklch(0.98 0.008 90);
+  --popover-foreground: oklch(0.28 0.02 55);
+  --primary: oklch(0.42 0.08 155);
+  --primary-foreground: oklch(0.98 0.01 90);
+  --secondary: oklch(0.9 0.02 80);
+  --secondary-foreground: oklch(0.28 0.02 55);
+  --muted: oklch(0.91 0.016 82);
+  --muted-foreground: oklch(0.46 0.02 60);
+  --accent: oklch(0.9 0.03 85);
+  --accent-foreground: oklch(0.28 0.02 55);
+  --destructive: oklch(0.5 0.16 30);
+  --border: oklch(0.82 0.02 80);
+  --input: oklch(0.82 0.02 80);
+  --ring: oklch(0.42 0.08 155);
+  --sidebar: oklch(0.96 0.012 85);
+  --sidebar-foreground: oklch(0.28 0.02 55);
+  --sidebar-primary: oklch(0.42 0.08 155);
+  --sidebar-primary-foreground: oklch(0.98 0.01 90);
+  --sidebar-accent: oklch(0.92 0.02 85);
+  --sidebar-accent-foreground: oklch(0.28 0.02 55);
+  --sidebar-border: oklch(0.82 0.02 80);
+  --sidebar-ring: oklch(0.42 0.08 155);
+  --grid: oklch(0.55 0.04 70 / 0.18);
+}
+
+[data-theme="signal"] {
+  --background: oklch(0.15 0.03 250);
+  --foreground: oklch(0.88 0.02 230);
+  --card: oklch(0.18 0.035 250);
+  --card-foreground: oklch(0.88 0.02 230);
+  --popover: oklch(0.17 0.035 250);
+  --popover-foreground: oklch(0.88 0.02 230);
+  --primary: oklch(0.78 0.12 230);
+  --primary-foreground: oklch(0.15 0.03 250);
+  --secondary: oklch(0.24 0.03 250);
+  --secondary-foreground: oklch(0.88 0.02 230);
+  --muted: oklch(0.22 0.03 250);
+  --muted-foreground: oklch(0.7 0.03 230);
+  --accent: oklch(0.28 0.04 250);
+  --accent-foreground: oklch(0.9 0.04 230);
+  --border: oklch(0.36 0.04 250);
+  --input: oklch(0.3 0.03 250);
+  --ring: oklch(0.78 0.12 230);
+  --sidebar: oklch(0.16 0.035 250);
+  --sidebar-foreground: oklch(0.88 0.02 230);
+  --sidebar-primary: oklch(0.78 0.12 230);
+  --sidebar-primary-foreground: oklch(0.15 0.03 250);
+  --sidebar-accent: oklch(0.24 0.03 250);
+  --sidebar-accent-foreground: oklch(0.9 0.04 230);
+  --sidebar-border: oklch(0.36 0.04 250);
+  --sidebar-ring: oklch(0.78 0.12 230);
+  --grid: oklch(0.78 0.12 230 / 0.08);
 }
 
 .dark {
@@ -128,6 +217,9 @@
     @apply font-sans;
     color-scheme: dark;
   }
+  html[data-theme="paper"] {
+    color-scheme: light;
+  }
 }
 
 .font-heading {
@@ -135,18 +227,11 @@
   letter-spacing: 0.04em;
 }
 
-.stage-grid {
-  background-color: var(--background);
-  background-image:
-    linear-gradient(to right, oklch(0.8 0.16 152 / 0.07) 1px, transparent 1px),
-    linear-gradient(to bottom, oklch(0.8 0.16 152 / 0.07) 1px, transparent 1px);
-  background-size: 28px 28px;
-}
-
+.stage-grid,
 .canvas-paper {
   background-color: var(--background);
   background-image:
-    linear-gradient(to right, oklch(0.8 0.16 152 / 0.07) 1px, transparent 1px),
-    linear-gradient(to bottom, oklch(0.8 0.16 152 / 0.07) 1px, transparent 1px);
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
   background-size: 28px 28px;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,7 +11,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { HostState, PluginFlags, ProviderId, UpdateStatus } from "@/lib/types";
+import type { HostState, PluginFlags, ProviderId, ThemeId, UpdateStatus } from "@/lib/types";
+
+const COLORS: { id: ThemeId; label: string; ink: string; glow: string }[] = [
+  { id: "phosphor", label: "Phosphor", ink: "oklch(0.16 0.02 155)", glow: "oklch(0.8 0.16 152)" },
+  { id: "amber", label: "Amber", ink: "oklch(0.15 0.02 70)", glow: "oklch(0.82 0.14 85)" },
+  { id: "paper", label: "Paper", ink: "oklch(0.93 0.018 85)", glow: "oklch(0.42 0.08 155)" },
+  { id: "signal", label: "Signal", ink: "oklch(0.15 0.03 250)", glow: "oklch(0.78 0.12 230)" },
+];
 
 export function SettingsDialog({
   open,
@@ -30,6 +37,7 @@ export function SettingsDialog({
     compatibleKey: string;
     plugins: PluginFlags;
     updateFeedUrl: string;
+    theme: ThemeId;
   }) => Promise<void>;
   onReset: () => Promise<void>;
 }) {
@@ -38,7 +46,10 @@ export function SettingsDialog({
   const [model, setModel] = useState(state.settings.compatibleModel);
   const [key, setKey] = useState("");
   const [plugins, setPlugins] = useState<PluginFlags>(state.settings.plugins);
+  const [theme, setTheme] = useState<ThemeId>(state.settings.theme);
+  const themeRef = useRef<ThemeId>(state.settings.theme);
   const [confirmReset, setConfirmReset] = useState(false);
+  const saved = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +64,9 @@ export function SettingsDialog({
         compatibleKey: key,
         plugins,
         updateFeedUrl: state.settings.updateFeedUrl,
+        theme: themeRef.current,
       });
+      saved.current = true;
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save settings.");
@@ -63,7 +76,13 @@ export function SettingsDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !saved.current) document.documentElement.dataset.theme = state.settings.theme;
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
@@ -110,6 +129,32 @@ export function SettingsDialog({
               </label>
             </div>
           )}
+          <fieldset className="space-y-2">
+            <legend>Colors</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {COLORS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={theme === item.id}
+                  className={`flex items-center gap-2 border px-2 py-1.5 text-left ${
+                    theme === item.id ? "border-primary text-primary" : "border-border"
+                  }`}
+                  onClick={() => {
+                    themeRef.current = item.id;
+                    setTheme(item.id);
+                    document.documentElement.dataset.theme = item.id;
+                  }}
+                >
+                  <span className="inline-flex h-4 w-6 shrink-0 border border-white/20" aria-hidden>
+                    <span className="h-full w-1/2" style={{ background: item.ink }} />
+                    <span className="h-full w-1/2" style={{ background: item.glow }} />
+                  </span>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <fieldset className="space-y-1">
             <legend className="mb-1">Built-in parts</legend>
             {(
