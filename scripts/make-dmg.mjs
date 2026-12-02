@@ -1,0 +1,87 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const root = process.cwd();
+const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+const hfsplus = process.env.HFSPLUS || "hfsplus";
+const dmg = process.env.DMG || "dmg";
+const empty = process.env.EMPTY_HFS || "";
+
+function run(cmd, args, stdio = "inherit") {
+  const result = spawnSync(cmd, args, { stdio, encoding: "utf8" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const detail = `${result.stdout || ""}${result.stderr || ""}`.trim().slice(-2000);
+    throw new Error(`${cmd} failed (${result.status})${detail ? `\n${detail}` : ""}`);
+  }
+  return result.stdout || "";
+}
+
+function commandExists(cmd) {
+  if (cmd.includes("/") && fs.existsSync(cmd)) return true;
+  const result = spawnSync("bash", ["-lc", `command -v ${cmd}`], { encoding: "utf8" });
+  return result.status === 0;
+}
+
+if (!empty || !fs.existsSync(empty)) {
+  console.error("Set EMPTY_HFS to test/empty.hfs from https://github.com/mozilla/libdmg-hfsplus");
+  process.exit(1);
+}
+if (!commandExists(hfsplus) || !commandExists(dmg)) {
+  console.error("Build mozilla/libdmg-hfsplus, then set HFSPLUS and DMG to its hfsplus and dmg binaries.");
+  process.exit(1);
+}
+
+const targets = [
+  {
+    app: "dist/mac-arm64/Host.app",
+    name: `Host-${pkg.version}-mac-arm64.dmg`,
+    note: "This disk image is the Apple silicon (arm64) build.",
+  },
+  {
+    app: "dist/mac/Host.app",
+    name: `Host-${pkg.version}-mac-x64.dmg`,
+    note: "This disk image is the Intel (x64) build. Apple silicon Macs can run it with Rosetta.",
+  },
+];
+
+let made = 0;
+for (const target of targets) {
+  const appPath = path.join(root, target.app);
+  if (!fs.existsSync(appPath)) continue;
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), "host-dmg-"));
+  const payload = path.join(stage, "payload");
+  fs.mkdirSync(payload);
+  fs.cpSync(appPath, path.join(payload, "Host.app"), { recursive: true });
+  fs.symlinkSync("/Applications", path.join(payload, "Applications"));
+  fs.writeFileSync(
+    path.join(payload, "Read Me.txt"),
+    [
+      "Drag Host into Applications.",
+      "",
+      target.note,
+      "",
+      "This copy is unsigned. If macOS blocks it, right-click Host and choose Open.",
+      "",
+    ].join("\n"),
+  );
+  const bytes = Number(run("du", ["-sb", appPath], "pipe").split(/\s+/)[0]);
+  const image = path.join(stage, "host.hfs");
+  fs.copyFileSync(empty, image);
+  const growTo = Math.max(bytes * 2, 256 * 1024 * 1024);
+  run(hfsplus, [image, "grow", String(growTo)], "pipe");
+  run(hfsplus, ["--symlinks=clone_link", image, "addall", payload], "pipe");
+  const out = path.join(root, "dist", target.name);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  run(dmg, ["-c", "zlib", "-l", "6", "build", image, out]);
+  fs.rmSync(stage, { recursive: true, force: true });
+  console.log(`Wrote ${out}`);
+  made += 1;
+}
+
+if (made === 0) {
+  console.error("No Host.app was found in dist/mac or dist/mac-arm64.");
+  process.exit(1);
+}
