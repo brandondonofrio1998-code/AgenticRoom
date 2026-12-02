@@ -67,7 +67,7 @@ npm run pack:desktop
 
 That writes `dist/Host Setup 0.1.0.exe`, plus `dist/Host-0.1.0-mac-arm64.dmg` and `dist/Host-0.1.0-mac-x64.dmg` when both Mac builds are produced. They are unsigned. On Windows, the system may ask you to confirm the publisher. On a Mac, open the disk image, drag Host into Applications, then if macOS blocks it, use Finder → right-click Host → Open. Use the arm64 image on Apple silicon and the x64 image on Intel. The app keeps its vault in the Host application-data folder on that computer and starts its own local server. No separate terminal is required.
 
-On Linux, the Windows installer step needs Wine, including 32-bit Wine, because the setup program is a 32-bit NSIS executable. The disk images need the `hfsplus` and `dmg` tools from [libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus), with `HFSPLUS`, `DMG`, and `EMPTY_HFS` (its `test/empty.hfs`) set. On a Mac, `npm run pack:desktop` builds the disk images directly.
+On Linux, the Windows installer step needs Wine, including 32-bit Wine, because the setup program is a 32-bit NSIS executable. The disk images need `mkfs.hfsplus` from hfsprogs, plus the `hfsplus` and `dmg` tools from [libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus), with `HFSPLUS` and `DMG` set to those two binaries. On a Mac, `npm run pack:desktop` builds the disk images directly.
 
 ## Not in 0.1
 

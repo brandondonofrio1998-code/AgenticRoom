@@ -7,7 +7,7 @@ const root = process.cwd();
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const hfsplus = process.env.HFSPLUS || "hfsplus";
 const dmg = process.env.DMG || "dmg";
-const empty = process.env.EMPTY_HFS || "";
+const mkfs = process.env.MKFS_HFSPLUS || "mkfs.hfsplus";
 
 function run(cmd, args, stdio = "inherit") {
   const result = spawnSync(cmd, args, { stdio, encoding: "utf8" });
@@ -25,8 +25,8 @@ function commandExists(cmd) {
   return result.status === 0;
 }
 
-if (!empty || !fs.existsSync(empty)) {
-  console.error("Set EMPTY_HFS to test/empty.hfs from https://github.com/mozilla/libdmg-hfsplus");
+if (!commandExists(mkfs)) {
+  console.error("Install hfsprogs for mkfs.hfsplus, or set MKFS_HFSPLUS.");
   process.exit(1);
 }
 if (!commandExists(hfsplus) || !commandExists(dmg)) {
@@ -69,13 +69,14 @@ for (const target of targets) {
   );
   const bytes = Number(run("du", ["-sb", appPath], "pipe").split(/\s+/)[0]);
   const image = path.join(stage, "host.hfs");
-  fs.copyFileSync(empty, image);
-  const growTo = Math.max(bytes * 2, 256 * 1024 * 1024);
-  run(hfsplus, [image, "grow", String(growTo)], "pipe");
+  const size = Math.ceil((bytes * 1.5 + 64 * 1024 * 1024) / 4096) * 4096;
+  fs.writeFileSync(image, "");
+  fs.truncateSync(image, size);
+  run(mkfs, ["-v", "Host", image], "pipe");
   run(hfsplus, ["--symlinks=clone_link", image, "addall", payload], "pipe");
   const out = path.join(root, "dist", target.name);
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  run(dmg, ["-c", "zlib", "-l", "6", "build", image, out]);
+  run(dmg, ["-c", "lzma", "-l", "9", "-r", "2048", "build", image, out]);
   fs.rmSync(stage, { recursive: true, force: true });
   console.log(`Wrote ${out}`);
   made += 1;

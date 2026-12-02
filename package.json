@@ -33,9 +33,16 @@
     "toolsets": {
       "wine": "1.0.1"
     },
+    "compression": "maximum",
+    "afterPack": "./scripts/after-pack.mjs",
+    "electronLanguages": [
+      "en-US",
+      "en"
+    ],
     "files": [
       "desktop/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/**/*"
     ],
     "extraResources": [
       {
@@ -78,6 +85,7 @@
     },
     "nsis": {
       "oneClick": false,
+      "differentialPackage": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "Host"
