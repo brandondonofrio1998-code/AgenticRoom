@@ -66,5 +66,5 @@ for (const file of assets) {
   console.log(`Uploaded ${name}`);
 }
 
-await call(`${api}/releases/${release.id}`, { method: "PATCH", body: JSON.stringify({ draft: false }) });
-console.log(`Published ${release.html_url.replace("/untagged-", "/tag/")}`);
+const published = await call(`${api}/releases/${release.id}`, { method: "PATCH", body: JSON.stringify({ draft: false }) });
+console.log(`Published ${(await published.json()).html_url}`);
