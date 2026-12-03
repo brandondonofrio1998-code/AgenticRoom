@@ -36,13 +36,13 @@ if (!commandExists(hfsplus) || !commandExists(dmg)) {
 
 const targets = [
   {
-    app: "dist/mac-arm64/Host.app",
-    name: `Host-${pkg.version}-mac-arm64.dmg`,
+    app: "dist/mac-arm64/AgenticRoom.app",
+    name: `AgenticRoom-${pkg.version}-mac-arm64.dmg`,
     note: "This disk image is the Apple silicon (arm64) build.",
   },
   {
-    app: "dist/mac/Host.app",
-    name: `Host-${pkg.version}-mac-x64.dmg`,
+    app: "dist/mac/AgenticRoom.app",
+    name: `AgenticRoom-${pkg.version}-mac-x64.dmg`,
     note: "This disk image is the Intel (x64) build. Apple silicon Macs can run it with Rosetta.",
   },
 ];
@@ -54,16 +54,16 @@ for (const target of targets) {
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), "host-dmg-"));
   const payload = path.join(stage, "payload");
   fs.mkdirSync(payload);
-  fs.cpSync(appPath, path.join(payload, "Host.app"), { recursive: true });
+  fs.cpSync(appPath, path.join(payload, "AgenticRoom.app"), { recursive: true });
   fs.symlinkSync("/Applications", path.join(payload, "Applications"));
   fs.writeFileSync(
     path.join(payload, "Read Me.txt"),
     [
-      "Drag Host into Applications.",
+      "Drag AgenticRoom into Applications.",
       "",
       target.note,
       "",
-      "This copy is unsigned. If macOS blocks it, right-click Host and choose Open.",
+      "This copy is unsigned. If macOS blocks it, right-click AgenticRoom and choose Open.",
       "",
     ].join("\n"),
   );
@@ -72,7 +72,7 @@ for (const target of targets) {
   const size = Math.ceil((bytes * 1.5 + 64 * 1024 * 1024) / 4096) * 4096;
   fs.writeFileSync(image, "");
   fs.truncateSync(image, size);
-  run(mkfs, ["-v", "Host", image], "pipe");
+  run(mkfs, ["-v", "AgenticRoom", image], "pipe");
   run(hfsplus, ["--symlinks=clone_link", image, "addall", payload], "pipe");
   const out = path.join(root, "dist", target.name);
   fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -83,6 +83,6 @@ for (const target of targets) {
 }
 
 if (made === 0) {
-  console.error("No Host.app was found in dist/mac or dist/mac-arm64.");
+  console.error("No AgenticRoom.app was found in dist/mac or dist/mac-arm64.");
   process.exit(1);
 }

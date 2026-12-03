@@ -15,7 +15,7 @@ const SIGNED_OUT: Record<AgentId, UsageView> = {
   claude: {
     remainingPercent: null,
     summary: "Sign in",
-    detail: "Sign in through Claude Code. Host does not keep your Claude password, and Claude does not give other apps a remaining percent.",
+    detail: "Sign in through Claude Code. AgenticRoom does not keep your Claude password, and Claude does not give other apps a remaining percent.",
   },
   chatgpt: {
     remainingPercent: null,
@@ -30,7 +30,7 @@ const SIGNED_OUT: Record<AgentId, UsageView> = {
   cursor: {
     remainingPercent: null,
     summary: "Stays in Cursor",
-    detail: "Cursor does not offer sign-in for other apps, so Host cannot read that remaining percent.",
+    detail: "Cursor does not offer sign-in for other apps, so AgenticRoom cannot read that remaining percent.",
   },
   deepseek: {
     remainingPercent: null,

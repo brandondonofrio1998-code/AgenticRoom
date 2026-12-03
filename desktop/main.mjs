@@ -30,7 +30,7 @@ function waitFor(url) {
         resolve();
       });
       request.on("error", () => {
-        if (Date.now() - started > 20000) reject(new Error("Host did not open its window in time."));
+        if (Date.now() - started > 20000) reject(new Error("AgenticRoom did not open its window in time."));
         else setTimeout(attempt, 200);
       });
     };
@@ -63,7 +63,7 @@ async function startPackagedServer() {
   serverProcess.stderr?.pipe(log);
   serverProcess.on("exit", (code) => {
     if (code && code !== 0) {
-      dialog.showErrorBox("Host stopped", `The local server exited (${code}). Details are in ${logPath}.`);
+      dialog.showErrorBox("AgenticRoom stopped", `The local server exited (${code}). Details are in ${logPath}.`);
     }
   });
   serverUrl = `http://127.0.0.1:${port}`;
@@ -74,7 +74,7 @@ function createWindow() {
   const window = new BrowserWindow({
     width: 1280,
     height: 840,
-    title: "Host",
+    title: "AgenticRoom",
     backgroundColor: "#07140f",
     autoHideMenuBar: true,
   });
@@ -109,16 +109,16 @@ app.whenReady().then(async () => {
       if (update.state === "available") {
         await dialog.showMessageBox(window, {
           type: "info",
-          title: "Update Host",
+          title: "Update AgenticRoom",
           message: `Version ${update.latest} is listed in the update feed.`,
-          detail: update.notes || "Open Updates in Host to read the notes.",
+          detail: update.notes || "Open Updates in AgenticRoom to read the notes.",
         });
       }
     } catch {
       // The page still has its own update check.
     }
   } catch (error) {
-    dialog.showErrorBox("Host could not start", error instanceof Error ? error.message : "The desktop window failed.");
+    dialog.showErrorBox("AgenticRoom could not start", error instanceof Error ? error.message : "The desktop window failed.");
     app.quit();
   }
 });

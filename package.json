@@ -1,5 +1,5 @@
 {
-  "name": "host",
+  "name": "agenticroom",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -24,8 +24,8 @@
   },
   "main": "desktop/main.mjs",
   "build": {
-    "appId": "app.host.local",
-    "productName": "Host",
+    "appId": "app.agenticroom.local",
+    "productName": "AgenticRoom",
     "asar": true,
     "directories": {
       "output": "dist"
@@ -70,7 +70,7 @@
       ]
     },
     "dmg": {
-      "title": "Host",
+      "title": "AgenticRoom",
       "backgroundColor": "#07140f",
       "iconSize": 80,
       "window": {
@@ -88,7 +88,7 @@
       "differentialPackage": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "Host"
+      "shortcutName": "AgenticRoom"
     }
   },
   "devDependencies": {

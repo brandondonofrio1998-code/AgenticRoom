@@ -25,7 +25,7 @@ export async function checkUpdates(): Promise<UpdateStatus> {
     return {
       current: HOST_VERSION,
       latest: null,
-      notes: "Host could not read the update feed.",
+      notes: "AgenticRoom could not read the update feed.",
       state: "unreachable",
       checkedAt,
     };

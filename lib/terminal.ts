@@ -35,7 +35,7 @@ export async function runAllowed(
   cwd: string,
 ): Promise<{ ok: boolean; output: string }> {
   const args = commandArgs(command);
-  if (!args) return { ok: false, output: "That command is not available in Host." };
+  if (!args) return { ok: false, output: "That command is not available in AgenticRoom." };
 
   if (command.startsWith("git") && !fs.existsSync(path.join(cwd, ".git"))) {
     return { ok: false, output: "This project does not have its own git repository yet." };

@@ -1,6 +1,6 @@
 # How this canvas works
 
-Host is free. You run it, and a friend can run their own copy. Each copy keeps its files on that machine.
+AgenticRoom is free. You run it, and a friend can run their own copy. Each copy keeps its files on that machine.
 
 Studio holds the Northline project, a sample trail journal. The price on that page belongs to the sample. The columns named Claude, ChatGPT, and Gemini are examples of those agents sitting side by side. When Claude finishes, the arrow carries the answer to ChatGPT.
 

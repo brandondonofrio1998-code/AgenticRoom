@@ -69,7 +69,7 @@ export function launchClaudeLogin(): string {
   const child = spawn("claude", ["auth", "login"], { detached: true, stdio: "ignore" });
   child.on("error", () => errors.set("claude", "Claude Code did not open its sign-in."));
   child.unref();
-  return "Claude Code is opening its own sign-in. Host never sees that password. Choose Check again when it finishes.";
+  return "Claude Code is opening its own sign-in. AgenticRoom never sees that password. Choose Check again when it finishes.";
 }
 
 export async function checkClaude(): Promise<void> {
@@ -182,7 +182,7 @@ async function beginChatGpt(): Promise<string> {
     code_challenge: pkceChallenge(verifier),
     ext_agent_host_id: file.hostId,
   });
-  if (clientId === "dynamic_agent_client") params.set("agent_name_hint", "Host");
+  if (clientId === "dynamic_agent_client") params.set("agent_name_hint", "AgenticRoom");
   url.search = params.toString();
   return url.toString();
 }
@@ -194,7 +194,7 @@ async function finishChatGpt(
   try {
     const url = await result;
     const issued = url.searchParams.get("client_id") || pending.clientId;
-    if (issued === "dynamic_agent_client") throw new Error("ChatGPT did not finish registering Host.");
+    if (issued === "dynamic_agent_client") throw new Error("ChatGPT did not finish registering AgenticRoom.");
     const token = await postForm(CHATGPT_TOKEN, {
       grant_type: "authorization_code",
       client_id: issued,
@@ -211,7 +211,7 @@ async function finishChatGpt(
     }, CHATGPT_JWKS);
     const scopes = String(token.scope || "").split(/\s+/);
     if (!scopes.includes("chatgpt.tokens.use.direct")) {
-      throw new Error("ChatGPT signed you in, but the plan was not shared with Host.");
+      throw new Error("ChatGPT signed you in, but the plan was not shared with AgenticRoom.");
     }
     const accessToken = String(token.access_token || "");
     const models = await modelList("https://api.openai.com/v1/models", accessToken);
@@ -266,7 +266,7 @@ async function beginGrok(): Promise<string> {
     code_challenge_method: "S256",
     code_challenge: challenge,
     plan: "generic",
-    referrer: "host",
+    referrer: "agenticroom",
   }).toString();
   void finishGrok(loop.result, { verifier, challenge, nonce, redirectUri });
   return url.toString();
@@ -462,7 +462,7 @@ async function chatReply(url: string, secret: { apiKey: string; model: string | 
     body: JSON.stringify({
       model: secret.model,
       messages: [
-        { role: "system", content: "You are an agent inside Host. The local worker already edited files when it could. Add a short note. Do not invent file changes." },
+        { role: "system", content: "You are an agent inside AgenticRoom. The local worker already edited files when it could. Add a short note. Do not invent file changes." },
         { role: "user", content: `${prompt}\n\nLocal result: ${localReply}` },
       ],
     }),

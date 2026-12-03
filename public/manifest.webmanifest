@@ -1,6 +1,6 @@
 {
-  "name": "Host",
-  "short_name": "Host",
+  "name": "AgenticRoom",
+  "short_name": "AgenticRoom",
   "description": "A free local canvas for running your coding agents side by side.",
   "start_url": "/",
   "scope": "/",

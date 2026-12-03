@@ -1,6 +1,6 @@
-# Working on Host
+# Working on AgenticRoom
 
-Host is a free, local, single-person workspace for running AI agents side by side. It is not a paid service: no accounts, payment, or plugin store. Read `README.md` first.
+AgenticRoom is a free, local, single-person workspace for running AI agents side by side. It is not a paid service: no accounts, payment, or plugin store. Read `README.md` first.
 
 ## Stack
 

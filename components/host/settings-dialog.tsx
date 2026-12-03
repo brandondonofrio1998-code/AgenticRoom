@@ -87,7 +87,7 @@ export function SettingsDialog({
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Host is free. There is no Host account and no payment. Sign in to Claude, ChatGPT, and Grok from Accounts in the left list, and connect Gemini, Deepseek, or Kimi with an API key. A remaining percent shows only when that service reports one. Files stay on this machine.
+            AgenticRoom is free. There is no AgenticRoom account and no payment. Sign in to Claude, ChatGPT, and Grok from Accounts in the left list, and connect Gemini, Deepseek, or Kimi with an API key. A remaining percent shows only when that service reports one. Files stay on this machine.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm">
@@ -237,7 +237,7 @@ export function UpdateDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{checking ? "Checking…" : headline}</DialogTitle>
-          <DialogDescription>{update.notes || "Host compares this copy with the feed."}</DialogDescription>
+          <DialogDescription>{update.notes || "AgenticRoom compares this copy with the feed."}</DialogDescription>
         </DialogHeader>
         <p className="text-[13px] text-muted-foreground">
           Installed {update.current}

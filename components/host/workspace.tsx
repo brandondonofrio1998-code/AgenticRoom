@@ -72,7 +72,7 @@ export function Workspace() {
 
   useEffect(() => {
     load()
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Host could not open the vault."))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "AgenticRoom could not open the vault."))
       .finally(() => setLoading(false));
     loadAccounts().catch(() => undefined);
     if ("serviceWorker" in navigator) {
@@ -266,7 +266,7 @@ export function Workspace() {
         <div className="max-w-md space-y-3 text-center">
           <h1 className="font-heading text-3xl">The vault did not open</h1>
           <p className="text-sm text-muted-foreground">{error || "Try again in a moment."}</p>
-          <Button onClick={() => window.location.reload()}>Reload Host</Button>
+          <Button onClick={() => window.location.reload()}>Reload AgenticRoom</Button>
         </div>
       </main>
     );
@@ -278,7 +278,7 @@ export function Workspace() {
     <div className="flex h-full flex-col bg-background">
       <div className="flex items-start justify-between gap-2 px-4 py-4">
         <div>
-          <p className="font-heading text-2xl tracking-tight text-primary">Host</p>
+          <p className="font-heading text-2xl tracking-tight text-primary">AgenticRoom</p>
           <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
             Free. Files stay on this machine. Open as many conversations as you want.
           </p>
@@ -401,7 +401,7 @@ export function Workspace() {
         </nav>
       </ScrollArea>
       <Separator />
-      <p className="px-4 py-3 text-[12px] text-muted-foreground">Free · Host {state.version}</p>
+      <p className="px-4 py-3 text-[12px] text-muted-foreground">Free · AgenticRoom {state.version}</p>
     </div>
   );
 
@@ -464,7 +464,7 @@ export function Workspace() {
       )}
       {installHint && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-primary/10 px-4 py-2 text-[13px]">
-          <p>Install Host from the browser menu to open it full screen on this phone or computer.</p>
+          <p>Install AgenticRoom from the browser menu to open it full screen on this phone or computer.</p>
           <Button
             size="sm"
             variant="outline"

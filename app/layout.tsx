@@ -15,12 +15,12 @@ const shareTech = Share_Tech_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Host",
+  title: "AgenticRoom",
   description: "A free local canvas for running your coding agents side by side.",
-  applicationName: "Host",
+  applicationName: "AgenticRoom",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon-192.png", apple: "/icon-192.png" },
-  appleWebApp: { capable: true, title: "Host", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "AgenticRoom", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

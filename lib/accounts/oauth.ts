@@ -30,7 +30,7 @@ export function listenForCallback(
       return;
     }
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end("<!doctype html><title>Host</title><p>Signed in. You can close this tab and return to Host.</p>");
+    response.end("<!doctype html><title>AgenticRoom</title><p>Signed in. You can close this tab and return to AgenticRoom.</p>");
     if (url.searchParams.get("state") !== state) {
       finish(new Error("Sign-in state did not match. Try again."));
       return;

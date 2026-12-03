@@ -229,7 +229,7 @@ async function compatibleReply(
           {
             role: "system",
             content:
-              "You are an agent inside Host. The local worker already edited files when it could. Add a short note about the work. Do not invent file changes.",
+              "You are an agent inside AgenticRoom. The local worker already edited files when it could. Add a short note about the work. Do not invent file changes.",
           },
           { role: "user", content: `${prompt}\n\nLocal result: ${localReply}` },
         ],
