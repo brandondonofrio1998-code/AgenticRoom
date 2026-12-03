@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    return Response.json(await checkUpdates());
+    return Response.json(await checkUpdates(true));
   } catch (error) {
     return jsonError(error);
   }

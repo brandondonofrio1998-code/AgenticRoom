@@ -29,7 +29,7 @@ The vault is created at `data/vault` the first time AgenticRoom starts, copied f
 - Pass work along a flow. When one chat finishes, its answer is sent to the next chat.
 - Turn notes, cards, the terminal, web pages, and flows on or off in Settings.
 - Run `ls` in the project terminal. `git` and `npm` run only when that project has its own `.git` or `package.json`.
-- Check for updates from the version button. AgenticRoom compares its version with `seed/update-feed.json`.
+- Check for updates from the version button. AgenticRoom compares its version with the latest [GitHub release](https://github.com/brandondonofrio1998-code/AgenticRoom/releases).
 
 ## Accounts
 
@@ -50,7 +50,7 @@ Settings → Agent still has a local worker, an OpenAI-compatible endpoint (Olla
 AgenticRoom is a web app with a manifest, so Chrome and Edge can install it:
 
 - Android and desktop: browser menu → Install app, or Add to Home screen. It opens full screen.
-- The in-app check compares the installed version with the feed when you open Updates.
+- The in-app check compares the installed version with the latest GitHub release when you open Updates.
 
 A desktop window is included for Windows, Mac, and Linux. While developing, start the server, then open the window:
 
@@ -65,10 +65,21 @@ Installable files are a Windows setup program and Mac disk images:
 npm run pack:desktop
 ```
 
-That writes `dist/AgenticRoom Setup 0.1.0.exe`, plus `dist/AgenticRoom-0.1.0-mac-arm64.dmg` and `dist/AgenticRoom-0.1.0-mac-x64.dmg` when both Mac builds are produced. They are unsigned. On Windows, the system may ask you to confirm the publisher. On a Mac, open the disk image, drag AgenticRoom into Applications, then if macOS blocks it, use Finder → right-click AgenticRoom → Open. Use the arm64 image on Apple silicon and the x64 image on Intel. The app keeps its vault in the AgenticRoom application-data folder on that computer and starts its own local server. No separate terminal is required.
+That writes `dist/AgenticRoom-Setup-<version>.exe` with `latest.yml`, plus `dist/AgenticRoom-<version>-mac-apple-silicon.dmg` and `dist/AgenticRoom-<version>-mac-intel.dmg`. They are unsigned. On Windows, the system may ask you to confirm the publisher. On a Mac, open the disk image, drag AgenticRoom into Applications, then if macOS blocks it, use Finder → right-click AgenticRoom → Open. The app keeps its vault in the AgenticRoom application-data folder on that computer and starts its own local server. No separate terminal is required.
+
+### Updates
+
+The installed app checks [GitHub Releases](https://github.com/brandondonofrio1998-code/AgenticRoom/releases) when it opens and every six hours.
+
+- **Windows** downloads the new version in the background, then asks to restart. If you choose Later, it installs when you quit.
+- **Mac** asks whether to download the new disk image for that Mac. Drag the new copy into Applications to replace the old one. macOS lets an app replace itself only when it is signed with an Apple Developer ID, and these builds are not.
+
+Your vault is not touched by an update.
+
+To publish a release, raise `version` in `package.json` and `lib/version.ts`, run `npm run pack:desktop`, then run `GH_TOKEN=<token with release access> npm run release`. Installed copies pick it up on their next check.
 
 On Linux, the Windows installer step needs Wine, including 32-bit Wine, because the setup program is a 32-bit NSIS executable. The disk images need `mkfs.hfsplus` from hfsprogs, plus the `hfsplus` and `dmg` tools from [libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus), with `HFSPLUS` and `DMG` set to those two binaries. On a Mac, `npm run pack:desktop` builds the disk images directly.
 
-## Not in 0.1
+## Not in this version
 
-Voice typing, a phone remote, an element picker, and per-agent git worktrees are not in this version. The built-in parts are switches in Settings. The parts above are the ones that run.
+Voice typing, a phone remote, an element picker, and per-agent git worktrees are not built yet. The built-in parts are switches in Settings. The parts above are the ones that run.

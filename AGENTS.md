@@ -16,7 +16,16 @@ npm run dev            # http://127.0.0.1:3847
 npm test
 npx eslint
 npm run pack:desktop   # unsigned Windows setup .exe and Mac .dmg files in dist/
+npm run release        # needs GH_TOKEN; uploads dist/ to a new GitHub release
 ```
+
+`dependencies` in `package.json` holds only what the Electron window loads (`electron-updater`). Next bundles the web app's packages into the standalone server, so they live in `devDependencies`. Add new web packages there.
+
+## Releases and updates
+
+- The version lives in `package.json` and `lib/version.ts`. A test checks that they match. Release tags are `v<version>`.
+- `desktop/updates.mjs` uses electron-updater on Windows, reading `latest.yml` from the release. The Mac builds are unsigned, so they cannot replace themselves; the Mac app offers the matching `.dmg` instead.
+- `lib/updates.ts` powers the in-app Updates dialog from the latest GitHub release.
 
 ## Layout
 
@@ -25,7 +34,7 @@ npm run pack:desktop   # unsigned Windows setup .exe and Mac .dmg files in dist/
 - `lib/vault.ts` reads and writes the vault. First run copies `seed/vault` to `data/vault`, or to `HOST_VAULT` when set. Keep file paths inside the vault through `lib/paths.ts`.
 - `lib/agent/` holds the local worker that edits the sample Northline page.
 - `lib/accounts/` holds sign-in and usage for Claude, ChatGPT, Grok, Gemini, Deepseek, Kimi, and Cursor.
-- `scripts/` holds the desktop packaging steps.
+- `scripts/` holds the desktop packaging and release steps.
 
 ## Rules
 

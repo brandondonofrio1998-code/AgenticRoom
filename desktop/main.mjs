@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog, shell } from "electron";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { startUpdates } from "./updates.mjs";
 
 const devUrl = process.env.HOST_URL || "";
 let serverProcess = null;
@@ -78,8 +79,20 @@ function createWindow() {
     backgroundColor: "#07140f",
     autoHideMenuBar: true,
   });
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
   window.loadURL(serverUrl);
   return window;
+}
+
+function desktopLog(line) {
+  try {
+    fs.appendFileSync(path.join(app.getPath("userData"), "desktop.log"), `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // Logging must never stop the app.
+  }
 }
 
 function stopServer() {
@@ -102,21 +115,8 @@ app.on("second-instance", () => {
 app.whenReady().then(async () => {
   try {
     if (app.isPackaged) await startPackagedServer();
-    const window = createWindow();
-    try {
-      const response = await fetch(new URL("/api/updates", serverUrl));
-      const update = await response.json();
-      if (update.state === "available") {
-        await dialog.showMessageBox(window, {
-          type: "info",
-          title: "Update AgenticRoom",
-          message: `Version ${update.latest} is listed in the update feed.`,
-          detail: update.notes || "Open Updates in AgenticRoom to read the notes.",
-        });
-      }
-    } catch {
-      // The page still has its own update check.
-    }
+    createWindow();
+    startUpdates(() => BrowserWindow.getAllWindows()[0], desktopLog);
   } catch (error) {
     dialog.showErrorBox("AgenticRoom could not start", error instanceof Error ? error.message : "The desktop window failed.");
     app.quit();

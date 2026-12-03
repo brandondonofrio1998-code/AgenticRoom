@@ -110,6 +110,7 @@ export type UpdateStatus = {
   current: string;
   latest: string | null;
   notes: string;
+  url: string | null;
   state: "current" | "available" | "unreachable";
   checkedAt: string;
 };

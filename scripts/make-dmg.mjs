@@ -37,12 +37,12 @@ if (!commandExists(hfsplus) || !commandExists(dmg)) {
 const targets = [
   {
     app: "dist/mac-arm64/AgenticRoom.app",
-    name: `AgenticRoom-${pkg.version}-mac-arm64.dmg`,
+    name: `AgenticRoom-${pkg.version}-mac-apple-silicon.dmg`,
     note: "This disk image is the Apple silicon (arm64) build.",
   },
   {
     app: "dist/mac/AgenticRoom.app",
-    name: `AgenticRoom-${pkg.version}-mac-x64.dmg`,
+    name: `AgenticRoom-${pkg.version}-mac-intel.dmg`,
     note: "This disk image is the Intel (x64) build. Apple silicon Macs can run it with Rosetta.",
   },
 ];

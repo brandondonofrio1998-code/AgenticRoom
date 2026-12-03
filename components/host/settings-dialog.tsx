@@ -230,20 +230,34 @@ export function UpdateDialog({
     update.state === "available"
       ? `Version ${update.latest} is ready`
       : update.state === "unreachable"
-        ? "Could not reach the update feed"
+        ? "Could not reach GitHub Releases"
         : `You're on ${update.current}`;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{checking ? "Checking…" : headline}</DialogTitle>
-          <DialogDescription>{update.notes || "AgenticRoom compares this copy with the feed."}</DialogDescription>
+          <DialogDescription className="whitespace-pre-line">
+            {update.notes || "AgenticRoom compares this copy with the latest GitHub release."}
+          </DialogDescription>
         </DialogHeader>
         <p className="text-[13px] text-muted-foreground">
           Installed {update.current}
-          {update.latest ? ` · Feed ${update.latest}` : ""}
+          {update.latest ? ` · Latest release ${update.latest}` : ""}
         </p>
+        {update.state === "available" ? (
+          <p className="text-[13px] text-muted-foreground">
+            The Windows app downloads it in the background and asks to restart. On a Mac, the app offers the disk image.
+          </p>
+        ) : null}
         <DialogFooter>
+          {update.state === "available" && update.url ? (
+            <Button variant="outline" asChild>
+              <a href={update.url} target="_blank" rel="noreferrer">
+                Open the release
+              </a>
+            </Button>
+          ) : null}
           <Button onClick={onCheck} disabled={checking}>
             {checking ? "Checking…" : "Check again"}
           </Button>

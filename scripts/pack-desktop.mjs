@@ -5,7 +5,7 @@ const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" };
 if (process.platform === "linux") env.USE_SYSTEM_WINE = "true";
 
 function run(args) {
-  const result = spawnSync("npx", ["electron-builder", ...args], { stdio: "inherit", env });
+  const result = spawnSync("npx", ["electron-builder", ...args, "--publish", "never"], { stdio: "inherit", env });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 

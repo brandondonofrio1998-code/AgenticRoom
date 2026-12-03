@@ -11,6 +11,8 @@ import { readSlots } from "../lib/agent/slots";
 import { runAgent } from "../lib/agent/run";
 import { inside } from "../lib/paths";
 import { compareSemver } from "../lib/semver";
+import { fromRelease } from "../lib/updates";
+import { HOST_VERSION } from "../lib/version";
 import { readText, resetVault } from "../lib/vault";
 
 const page = fs.readFileSync(
@@ -84,6 +86,20 @@ test("compares versions", () => {
   assert.equal(compareSemver("0.1.0", "0.2.0"), -1);
   assert.equal(compareSemver("1.0.0", "0.9.9"), 1);
   assert.throws(() => compareSemver("1.0", "1.0.0"));
+});
+
+test("the app version matches package.json", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
+  assert.equal(HOST_VERSION, pkg.version);
+});
+
+test("reads the latest GitHub release", () => {
+  const newer = fromRelease({ tag_name: "v9.0.0", body: " Notes ", html_url: "https://example.test/r" }, "now");
+  assert.equal(newer.state, "available");
+  assert.equal(newer.latest, "9.0.0");
+  assert.equal(newer.notes, "Notes");
+  assert.equal(fromRelease({ tag_name: `v${HOST_VERSION}` }, "now").state, "current");
+  assert.throws(() => fromRelease({ tag_name: "nightly" }, "now"));
 });
 
 test("rejects paths that leave the vault", () => {
