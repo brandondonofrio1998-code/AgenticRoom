@@ -17,3 +17,5 @@ if (process.platform === "darwin") {
   const dmg = spawnSync("node", ["scripts/make-dmg.mjs"], { stdio: "inherit", env });
   if (dmg.status !== 0) process.exit(dmg.status ?? 1);
 }
+const smoke = spawnSync("node", ["scripts/smoke-server.mjs"], { stdio: "inherit", env });
+if (smoke.status !== 0) process.exit(smoke.status ?? 1);

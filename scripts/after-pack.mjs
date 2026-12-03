@@ -2,14 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 // electron-builder never copies node_modules folders found inside extraResources.
-const skip = new Set(["@img", "sharp", "typescript"]);
-const buildOnly = [
-  "next/dist/compiled/amphtml-validator",
-  "next/dist/compiled/babel",
-  "next/dist/compiled/babel-packages",
-  "next/dist/compiled/next-devtools",
-];
-const windowsOnlyForWebGpu = ["dxcompiler.dll", "dxil.dll"];
+// @img holds sharp's Linux binaries from the build machine; the app does not optimize images.
+const skip = new Set(["@img"]);
 
 export default async function afterPack(context) {
   const resources =
@@ -25,8 +19,4 @@ export default async function afterPack(context) {
     dereference: true,
     filter: (source) => !skip.has(path.relative(from, source).split(path.sep)[0]),
   });
-  for (const dir of buildOnly) fs.rmSync(path.join(to, dir), { recursive: true, force: true });
-  if (context.electronPlatformName === "win32") {
-    for (const file of windowsOnlyForWebGpu) fs.rmSync(path.join(context.appOutDir, file), { force: true });
-  }
 }

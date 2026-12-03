@@ -69,6 +69,28 @@ function startMacUpdates(getWindow, log) {
   setInterval(check, SIX_HOURS);
 }
 
+// A copy that cannot start still checks for a newer release, so a broken version can repair itself.
+export async function installFixedVersion(log) {
+  if (!app.isPackaged || process.platform !== "win32") return false;
+  const { autoUpdater } = updater;
+  try {
+    const result = await autoUpdater.checkForUpdates();
+    if (!result?.isUpdateAvailable || !result.downloadPromise) return false;
+    await dialog.showMessageBox({
+      type: "info",
+      title: "Update AgenticRoom",
+      message: `AgenticRoom could not start, and version ${result.updateInfo.version} is available.`,
+      detail: "Choose OK to download it. AgenticRoom restarts when the download finishes.",
+    });
+    await result.downloadPromise;
+    autoUpdater.quitAndInstall(false, true);
+    return true;
+  } catch (error) {
+    log(`repair update failed: ${error.message}`);
+    return false;
+  }
+}
+
 export function startUpdates(getWindow, log) {
   if (!app.isPackaged) return;
   if (process.platform === "win32") startWindowsUpdates(getWindow, log);

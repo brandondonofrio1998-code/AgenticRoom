@@ -4,7 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
-import { startUpdates } from "./updates.mjs";
+import { installFixedVersion, startUpdates } from "./updates.mjs";
 
 const devUrl = process.env.HOST_URL || "";
 let serverProcess = null;
@@ -60,15 +60,21 @@ async function startPackagedServer() {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  let lastError = "";
   serverProcess.stdout?.pipe(log);
   serverProcess.stderr?.pipe(log);
-  serverProcess.on("exit", (code) => {
-    if (code && code !== 0) {
-      dialog.showErrorBox("AgenticRoom stopped", `The local server exited (${code}). Details are in ${logPath}.`);
-    }
+  serverProcess.stderr?.on("data", (chunk) => {
+    lastError = `${lastError}${chunk}`.slice(-4000);
+  });
+  const exited = new Promise((_, reject) => {
+    serverProcess.on("exit", (code) => {
+      const reason = lastError.match(/^Error: .+$/m)?.[0] || `The local server exited (${code}).`;
+      reject(new Error(`${reason}\n\nDetails are in ${logPath}.`));
+    });
   });
   serverUrl = `http://127.0.0.1:${port}`;
-  await waitFor(serverUrl);
+  await Promise.race([waitFor(serverUrl), exited]);
+  exited.catch((error) => desktopLog(`server stopped: ${error.message}`));
 }
 
 function createWindow() {
@@ -118,7 +124,11 @@ app.whenReady().then(async () => {
     createWindow();
     startUpdates(() => BrowserWindow.getAllWindows()[0], desktopLog);
   } catch (error) {
-    dialog.showErrorBox("AgenticRoom could not start", error instanceof Error ? error.message : "The desktop window failed.");
+    stopServer();
+    const message = error instanceof Error ? error.message : "The desktop window failed.";
+    desktopLog(`could not start: ${message}`);
+    if (await installFixedVersion(desktopLog)) return;
+    await dialog.showMessageBox({ type: "error", title: "AgenticRoom could not start", message: "AgenticRoom could not start", detail: message });
     app.quit();
   }
 });
