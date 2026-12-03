@@ -8,6 +8,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"))
 const hfsplus = process.env.HFSPLUS || "hfsplus";
 const dmg = process.env.DMG || "dmg";
 const mkfs = process.env.MKFS_HFSPLUS || "mkfs.hfsplus";
+const rcodesign = process.env.RCODESIGN || "rcodesign";
 
 function run(cmd, args, stdio = "inherit") {
   const result = spawnSync(cmd, args, { stdio, encoding: "utf8" });
@@ -33,6 +34,11 @@ if (!commandExists(hfsplus) || !commandExists(dmg)) {
   console.error("Build mozilla/libdmg-hfsplus, then set HFSPLUS and DMG to its hfsplus and dmg binaries.");
   process.exit(1);
 }
+// Apple silicon refuses bundles whose signature seal is missing or stale; an ad-hoc seal needs no Apple account.
+if (!commandExists(rcodesign)) {
+  console.error("Install rcodesign (apple-codesign) or set RCODESIGN, so the app bundle gets an ad-hoc signature.");
+  process.exit(1);
+}
 
 const targets = [
   {
@@ -54,7 +60,9 @@ for (const target of targets) {
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), "host-dmg-"));
   const payload = path.join(stage, "payload");
   fs.mkdirSync(payload);
-  fs.cpSync(appPath, path.join(payload, "AgenticRoom.app"), { recursive: true });
+  const bundle = path.join(payload, "AgenticRoom.app");
+  fs.cpSync(appPath, bundle, { recursive: true, verbatimSymlinks: true });
+  run(rcodesign, ["sign", bundle], "pipe");
   fs.symlinkSync("/Applications", path.join(payload, "Applications"));
   fs.writeFileSync(
     path.join(payload, "Read Me.txt"),
@@ -63,7 +71,9 @@ for (const target of targets) {
       "",
       target.note,
       "",
-      "This copy is unsigned. If macOS blocks it, right-click AgenticRoom and choose Open.",
+      "This copy is not notarized by Apple, so macOS blocks the first launch.",
+      "Open AgenticRoom once and choose Done. Then open System Settings > Privacy & Security,",
+      "scroll to Security, and click Open Anyway next to AgenticRoom. Enter your password and confirm.",
       "",
     ].join("\n"),
   );

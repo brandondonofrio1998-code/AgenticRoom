@@ -57,7 +57,8 @@ function startMacUpdates(getWindow, log) {
         cancelId: 1,
         title: "Update AgenticRoom",
         message: `AgenticRoom ${latest} is available.`,
-        detail: "Open the disk image, then drag AgenticRoom into Applications and replace the old copy. Your files stay where they are.",
+        detail:
+          "Open the disk image, then drag AgenticRoom into Applications and replace the old copy. If macOS blocks the new copy, use Open Anyway in System Settings > Privacy & Security. Your files stay where they are.",
       });
       if (choice === 0) await shell.openExternal(asset?.browser_download_url || release.html_url);
     } catch (error) {

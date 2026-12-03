@@ -65,7 +65,7 @@ Installable files are a Windows setup program and Mac disk images:
 npm run pack:desktop
 ```
 
-That writes `dist/AgenticRoom-Setup-<version>.exe` with `latest.yml`, plus `dist/AgenticRoom-<version>-mac-apple-silicon.dmg` and `dist/AgenticRoom-<version>-mac-intel.dmg`. They are unsigned. On Windows, the system may ask you to confirm the publisher. On a Mac, open the disk image, drag AgenticRoom into Applications, then if macOS blocks it, use Finder → right-click AgenticRoom → Open. The app keeps its vault in the AgenticRoom application-data folder on that computer and starts its own local server. No separate terminal is required.
+That writes `dist/AgenticRoom-Setup-<version>.exe` with `latest.yml`, plus `dist/AgenticRoom-<version>-mac-apple-silicon.dmg` and `dist/AgenticRoom-<version>-mac-intel.dmg`. They are unsigned. On Windows, the system may ask you to confirm the publisher. On a Mac, open the disk image and drag AgenticRoom into Applications. The first launch is blocked because Apple has not notarized it: choose Done, then open System Settings → Privacy & Security, scroll to Security, and click Open Anyway next to AgenticRoom. The app keeps its vault in the AgenticRoom application-data folder on that computer and starts its own local server. No separate terminal is required.
 
 ### Updates
 
@@ -78,7 +78,7 @@ Your vault is not touched by an update.
 
 To publish a release, raise `version` in `package.json` and `lib/version.ts`, run `npm run pack:desktop`, then run `GH_TOKEN=<token with release access> npm run release`. Installed copies pick it up on their next check.
 
-On Linux, the Windows installer step needs Wine, including 32-bit Wine, because the setup program is a 32-bit NSIS executable. The disk images need `mkfs.hfsplus` from hfsprogs, plus the `hfsplus` and `dmg` tools from [libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus), with `HFSPLUS` and `DMG` set to those two binaries. On a Mac, `npm run pack:desktop` builds the disk images directly.
+On Linux, the Windows installer step needs Wine, including 32-bit Wine, because the setup program is a 32-bit NSIS executable. The disk images need `mkfs.hfsplus` from hfsprogs, plus the `hfsplus` and `dmg` tools from [libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus), with `HFSPLUS` and `DMG` set to those two binaries, and `rcodesign` from [apple-codesign](https://github.com/indygreg/apple-platform-rs/releases) (or `RCODESIGN`) for the ad-hoc signature. On a Mac, `npm run pack:desktop` builds the disk images directly.
 
 ## Not in this version
 
