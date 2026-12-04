@@ -114,6 +114,8 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string): Promis
     others: room.members.filter((id) => id !== chat.id).flatMap((id) => chats.find((item) => item.id === id) || []).filter((item) => item.agent).map(speaker),
     project: project ? { name: project.name, folder: isCliAgent(chat.agent) ? projectRoot(project) : null } : null,
     canWork: isCliAgent(chat.agent),
+    // Claude Code and Codex resume the window's own session, so this is the same agent, with its memory.
+    remembers: isCliAgent(chat.agent) && Boolean(chat.session && chat.session.agent === chat.agent),
   });
   if (!isCliAgent(chat.agent) && !isConnected(chat.agent)) {
     throw new NotSignedInError(`${accountName(chat.agent)} is not signed in. Sign in from the agent's window.`);

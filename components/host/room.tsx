@@ -55,7 +55,7 @@ export function RoomBody({
         <div className="flex flex-wrap items-center gap-1">
           {members.map((chat) => (
             <span key={chat.id} className="inline-flex items-center gap-1 border border-border bg-background/60 px-1.5 py-0.5 text-[11px]">
-              <button type="button" className="hover:text-primary" title="Open this agent's window" onClick={() => onOpenAgent(chat.id)}>
+              <button type="button" className="hover:text-primary" title="Open this agent's own window. It is the same agent." onClick={() => onOpenAgent(chat.id)}>
                 {chat.title} <span className="text-muted-foreground">· {nameOf(chat.agent)}</span>
               </button>
               <button
@@ -91,7 +91,7 @@ export function RoomBody({
           </label>
         </div>
         <p className="text-[11px] text-muted-foreground">
-          {project ? `Project: ${project.name}.` : "No project attached."} Agents answer one after another and read each other.
+          {project ? `Project: ${project.name}.` : "No project attached."} These are your open agent windows: the same agents, with the same memory, as when you message them directly. Everyone answers in turn; start with @name to speak to one.
         </p>
       </div>
       <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">

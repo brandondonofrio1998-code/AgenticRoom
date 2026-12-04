@@ -461,3 +461,29 @@ test("a conversation runs each member in turn and keeps the transcript", { skip:
   assert.equal((await import("../lib/vault")).readRoom(roomId).messages.length, 2);
   teardown(bin);
 });
+
+test("the agent in a conversation is the same session as its own window", { skip: !posix }, async () => {
+  const { bin, log } = setup("claude");
+  standIn(bin, "claude");
+  const call = (body: Record<string, unknown>) =>
+    roomsPost(new Request("http://127.0.0.1:3847/api/rooms", { method: "POST", headers: { host: "127.0.0.1:3847" }, body: JSON.stringify({ canvasId: "workspace", ...body }) }));
+  const { createdRoom: roomId } = (await (await call({ action: "create", title: "Sync", members: ["chat-claude"] })).json()) as { createdRoom: string };
+  await call({ action: "say", roomId, text: "First question" });
+  await call({ action: "turn", roomId, chatId: "chat-claude" });
+  const session = readChat("chat-claude").session?.id;
+  assert.ok(session, "the window now has a session");
+  // Talking to the window directly resumes that very session.
+  await runCliAgent({ chatId: "chat-claude", prompt: "Direct question" });
+  // Back in the room, it resumes it again, and only hears what it has not seen.
+  await call({ action: "say", roomId, text: "Second question" });
+  await call({ action: "turn", roomId, chatId: "chat-claude" });
+  const runs = calls(log);
+  assert.equal(runs.length, 3);
+  assert.equal(runs[0].args.includes("--resume"), false);
+  for (const run of runs.slice(1)) assert.equal(run.args[run.args.indexOf("--resume") + 1], session);
+  assert.match(runs[2].input, /since you last spoke here/);
+  assert.doesNotMatch(runs[2].input, /First question/);
+  assert.match(runs[2].input, /Second question/);
+  assert.equal(readChat("chat-claude").messages.length, 6, "all three exchanges live in one window");
+  teardown(bin);
+});

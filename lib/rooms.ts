@@ -22,6 +22,15 @@ export function transcriptText(messages: RoomMessage[]): string {
   return out;
 }
 
+/** What a member has not seen yet: everything after its own last message, or all of it if it has not spoken. */
+export function unseenMessages(messages: RoomMessage[], chatId: string): { messages: RoomMessage[]; spoke: boolean } {
+  let last = -1;
+  messages.forEach((message, index) => {
+    if (message.role === "agent" && message.chatId === chatId) last = index;
+  });
+  return { messages: messages.slice(last + 1), spoke: last >= 0 };
+}
+
 /**
  * What one agent is told when it is its turn to speak in a conversation. It sees who is in the
  * room, where the project is, and everything said so far, and it answers once.
@@ -33,8 +42,15 @@ export function roomPrompt(input: {
   project: { name: string; folder: string | null } | null;
   /** True for Claude Code and Codex, which can open and change files themselves. */
   canWork: boolean;
+  /**
+   * True when the agent keeps its own memory of earlier turns (Claude Code and Codex resume the same
+   * session). It then only hears what it missed, because it already remembers what it said itself.
+   */
+  remembers?: boolean;
 }): string {
   const { room, me, others, project } = input;
+  const seen = input.remembers ? unseenMessages(room.messages, me.chatId) : { messages: room.messages, spoke: false };
+  const delta = Boolean(input.remembers && seen.spoke);
   const roster = others.length
     ? others.map((other) => `${other.title} (${other.account})`).join(", ")
     : "nobody else yet";
@@ -44,14 +60,14 @@ export function roomPrompt(input: {
       : `The project is "${project.name}". You cannot open files, but the project's file list and main page are included with this message. Work from those, and ask only for what is truly missing.`
     : "No project is attached to this conversation, so there are no files to read.";
   return [
-    `You are ${me.title} (${me.account}), taking part in a conversation called "${room.title}". Also in the room: ${roster}.`,
+    `You are ${me.title} (${me.account}), the same agent the person talks to in your own window, taking part in a conversation called "${room.title}". Also in the room: ${roster}.`,
     where,
     "Reply once, as yourself, to the newest message in the conversation. Be brief and concrete. Build on what the others already said instead of repeating it. Do not start new windows or conversations.",
     "If a file needs changing, say who will do it. Other agents may be editing the same folder at the same time, so read a file again right before you edit it and keep edits small.",
     "",
-    "The conversation so far:",
+    delta ? "What was said since you last spoke here (you remember the rest):" : "The conversation so far:",
     "",
-    transcriptText(room.messages),
+    transcriptText(seen.messages),
   ].join("\n");
 }
 

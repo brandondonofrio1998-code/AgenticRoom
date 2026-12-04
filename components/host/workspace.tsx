@@ -323,7 +323,7 @@ export function Workspace() {
   }
 
   /** Each member answers in turn. Stop ends the round after the agent that is speaking. */
-  async function runRound(roomId: string) {
+  async function runRound(roomId: string, only?: string[]) {
     const room = state?.rooms.find((item) => item.id === roomId);
     if (!room) return;
     roomStop.current[roomId] = false;
@@ -331,9 +331,19 @@ export function Workspace() {
     try {
       for (const chatId of room.members) {
         if (roomStop.current[roomId]) break;
+        if (only && !only.includes(chatId)) continue;
         setSpeaking((current) => ({ ...current, [roomId]: { chatId } }));
         try {
-          await roomCall({ action: "turn", roomId, chatId });
+          // An agent the person is talking to in its own window finishes that first; then it joins in.
+          for (let wait = 0; ; wait += 1) {
+            try {
+              await roomCall({ action: "turn", roomId, chatId });
+              break;
+            } catch (err) {
+              if (!(err instanceof RequestError && err.code === "busy") || wait >= 90 || roomStop.current[roomId]) throw err;
+              await new Promise((resolve) => window.setTimeout(resolve, 2000));
+            }
+          }
           setPreviewNonce((value) => value + 1);
         } catch (err) {
           if (err instanceof RequestError && err.code === "not_signed_in") await loadAccounts(true).catch(() => undefined);
@@ -358,7 +368,13 @@ export function Workspace() {
       setBanner(err instanceof Error ? err.message : "Could not post that message.");
       return;
     }
-    await runRound(roomId);
+    // "@Codex ..." speaks to that agent alone; with no @name, everyone in the room answers.
+    const lower = text.toLowerCase();
+    const named = (state?.rooms.find((item) => item.id === roomId)?.members || []).filter((id) => {
+      const title = state?.chats.find((chat) => chat.id === id)?.title.toLowerCase();
+      return Boolean(title && lower.includes(`@${title}`));
+    });
+    await runRound(roomId, named.length ? named : undefined);
   }
 
   async function stopRoom(roomId: string) {
@@ -539,6 +555,7 @@ export function Workspace() {
           accounts={accounts}
           ready={accountsReady}
           onChange={(agent) => void setChatAccount(pane.chatId, agent)}
+          onOpenRoom={(roomId) => reveal({ id: `room:${roomId}`, kind: "room", roomId })}
         />
       ) : (
         <p className="text-[10px] tracking-widest text-muted-foreground uppercase">{paneKind(state, pane)}</p>
@@ -1031,13 +1048,16 @@ function AccountPicker({
   accounts,
   ready,
   onChange,
+  onOpenRoom,
 }: {
   state: HostState;
   chatId: string;
   accounts: AccountPublic[];
   ready: boolean;
   onChange: (agent: string) => void;
+  onOpenRoom: (roomId: string) => void;
 }) {
+  const rooms = state.rooms.filter((room) => room.members.includes(chatId));
   const chat = state.chats.find((item) => item.id === chatId);
   const current = chat?.agent ? accounts.find((account) => account.id === chat.agent) : null;
   const signedIn = chat?.agent ? Boolean(current?.signedIn) : true;
@@ -1066,6 +1086,17 @@ function AccountPicker({
         )}
       </select>
     </label>
+    {rooms.map((room) => (
+      <button
+        key={room.id}
+        type="button"
+        title="This window is the same agent that answers in that conversation"
+        className="inline-flex max-w-full items-center border border-border bg-background/60 px-1.5 py-0.5 text-[11px] text-primary hover:bg-primary/10"
+        onClick={() => onOpenRoom(room.id)}
+      >
+        <span className="truncate">In {room.title}</span>
+      </button>
+    ))}
     </div>
   );
 }
