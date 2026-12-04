@@ -47,6 +47,7 @@ type PendingGrok = {
 let pendingGrok: PendingGrok | null = null;
 
 const waiting = new Set<AgentId>();
+const logins = new Map<CliAgent, { cancel: () => void }>();
 const errors = new Map<AgentId, string>();
 let usageCache: { at: number; usage: Partial<Record<AgentId, UsageView>> } = { at: 0, usage: {} };
 const cliCache: Record<CliAgent, { at: number; installed: boolean; signedIn: boolean }> = {
@@ -75,6 +76,8 @@ export async function listAccounts(refresh = false): Promise<AccountPublic[]> {
     cliAgents,
     usage: usageCache.usage,
     waiting: {
+      claude: waiting.has("claude"),
+      codex: waiting.has("codex"),
       chatgpt: waiting.has("chatgpt"),
       grok: waiting.has("grok"),
     },
@@ -114,17 +117,33 @@ export async function beginSignIn(provider: "chatgpt" | "grok"): Promise<string>
 export function launchCliLogin(agent: CliAgent): string {
   const name = CLI_NAMES[agent];
   if (!cliAgentsEnabled()) throw new Error(`${name} runs only in the AgenticRoom desktop app.`);
-  if (!launchLogin(agent)) {
+  logins.get(agent)?.cancel();
+  const login = launchLogin(agent);
+  if (!login) {
     const message = `${name} is not installed on this computer.`;
     errors.set(agent, message);
     return message;
   }
   errors.delete(agent);
+  waiting.add(agent);
+  logins.set(agent, login);
   const file = readAccounts();
   if (agent === "claude") file.claudeReady = true;
   else file.codexReady = true;
   writeAccounts(file);
-  return `${name} is opening its own sign-in. AgenticRoom never sees that password. Choose Check again when it finishes.`;
+  // When the tool's own sign-in ends, look at the result so the row updates by itself.
+  void login.exited.then(async () => {
+    if (logins.get(agent) !== login) return; // a newer sign-in replaced this one
+    cliCache[agent].at = 0;
+    const state = await cliState(agent);
+    if (logins.get(agent) !== login) return;
+    logins.delete(agent);
+    // Clear "waiting" last, so the row never shows a half-updated state.
+    if (!state.signedIn) errors.set(agent, `${name} did not finish signing in. Try again.`);
+    else errors.delete(agent);
+    waiting.delete(agent);
+  });
+  return `${name} opened its own sign-in in your browser. AgenticRoom never sees that password, and this row updates when you finish.`;
 }
 
 export async function checkCli(agent: CliAgent): Promise<void> {

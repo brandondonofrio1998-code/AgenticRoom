@@ -3,7 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { forgetCliState } from "../lib/accounts/connect";
+import { forgetCliState, launchCliLogin, listAccounts } from "../lib/accounts/connect";
+import { POST as chatsPost } from "../app/api/chats/route";
+import { MAX_HOPS, endsWithDone, handoffPrompt, partnerOf, togetherPrompt } from "../lib/relay";
 import { presentAccounts } from "../lib/accounts/present";
 import { cliAgentsEnabled, cliArgs, parseClaudeLine, parseCodexLine, validSession } from "../lib/agent/cli";
 import { CliAgentError, runCliAgent, settleOrphans, stopCliAgent } from "../lib/agent/cli-run";
@@ -336,5 +338,83 @@ test("a window left working by a closed app is settled", () => {
   assert.equal(chat.status, "idle");
   assert.equal(chat.messages[0].live, false);
   assert.match(chat.messages[0].text, /closed before this finished/);
+  teardown(bin);
+});
+
+test("a sign-in finishes on its own and the row updates without pressing anything", { skip: !posix }, async () => {
+  const { bin } = setup("claude");
+  standIn(bin, "claude");
+  const rowFor = async () => (await listAccounts(true)).find((row) => row.id === "claude")!;
+  const settle = async () => {
+    for (let i = 0; i < 60 && (await rowFor()).waiting; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  };
+
+  process.env.STANDIN_SIGNED = "no";
+  forgetCliState();
+  launchCliLogin("claude");
+  await settle();
+  let row = await rowFor();
+  assert.equal(row.waiting, false);
+  assert.equal(row.signedIn, false);
+  assert.match(row.error || "", /did not finish signing in/);
+
+  delete process.env.STANDIN_SIGNED;
+  launchCliLogin("claude");
+  await settle();
+  row = await rowFor();
+  assert.equal(row.signedIn, true);
+  assert.equal(row.error, null);
+  teardown(bin);
+});
+
+test("paired windows hand work back and forth, and agree when to stop", () => {
+  const text = handoffPrompt({ fromTitle: "Claude window", fromName: "Claude Code", text: "  Built the form.  ", hop: 1 });
+  assert.match(text, /^From Claude window \(Claude Code\):\n\nBuilt the form\./);
+  assert.match(text, /same project folder at the same time/);
+  assert.match(text, /end your reply with the single word DONE/);
+  assert.match(handoffPrompt({ fromTitle: "a", fromName: "b", text: "x", hop: MAX_HOPS }), /last hand-off/);
+  const both = togetherPrompt({ prompt: "Build a login page", partnerTitle: "Codex window", partnerName: "Codex" });
+  assert.match(both, /^Build a login page/);
+  assert.match(both, /Codex window \(Codex\) got this same request/);
+  assert.equal(endsWithDone("All finished. DONE"), true);
+  assert.equal(endsWithDone("done."), false);
+  assert.equal(endsWithDone("I am DONE with the form but not the tests"), false);
+
+  const chats = [
+    { id: "a", partner: "b" },
+    { id: "b", partner: "a" },
+    { id: "c", partner: "a" },
+    { id: "d" },
+  ] as ChatDoc[];
+  assert.equal(partnerOf(chats, "a")?.id, "b");
+  assert.equal(partnerOf(chats, "c"), null, "a one-sided link is not a pair");
+  assert.equal(partnerOf(chats, "d"), null);
+});
+
+test("pairing is mutual, re-pairing moves it, and ending it clears both", async () => {
+  setup("claude");
+  for (const id of ["p1", "p2", "p3"]) writeChat({ id, title: id, projectId: null, status: "idle", messages: [] });
+  const pair = (chatId: string, partner: string | null) =>
+    chatsPost(new Request("http://127.0.0.1:3847/api/chats", { method: "POST", headers: { host: "127.0.0.1:3847" }, body: JSON.stringify({ chatId, canvasId: "workspace", partner }) }));
+  assert.equal((await pair("p1", "p2")).status, 200);
+  assert.equal(readChat("p1").partner, "p2");
+  assert.equal(readChat("p2").partner, "p1");
+  await pair("p3", "p2");
+  assert.equal(readChat("p1").partner, undefined, "p2 moved to p3, so p1 is free");
+  assert.equal(readChat("p2").partner, "p3");
+  assert.equal(readChat("p3").partner, "p2");
+  assert.equal((await pair("p3", "p3")).status, 400);
+  await pair("p2", null);
+  assert.equal(readChat("p2").partner, undefined);
+  assert.equal(readChat("p3").partner, undefined);
+  for (const key of ["HOST_VAULT", "STANDIN_LOG", "PORT", "HOST_DESKTOP"]) delete process.env[key];
+});
+
+test("the window shows what the person typed while the agent gets the hand-off instructions", { skip: !posix }, async () => {
+  const { bin, log } = setup("codex");
+  standIn(bin, "codex");
+  await runCliAgent({ chatId: "chat-codex", prompt: "From A:\n\nwork\n\nSame folder rules. DONE?", shown: "From A:\n\nwork" });
+  assert.equal(readChat("chat-codex").messages[0].text, "From A:\n\nwork");
+  assert.match(calls(log)[0].input, /Same folder rules/);
   teardown(bin);
 });

@@ -67,11 +67,13 @@ export function SignInControls({
         {account.connect === "cli" && account.available && !account.signedIn && account.installed !== false && (
           <>
             <Button size="sm" disabled={busy} onClick={() => void run({ action: "cli-login", provider: id })}>
-              Open {account.name} sign-in
+              {account.waiting ? `Restart ${account.name} sign-in` : busy ? "Opening…" : id === "claude" ? "Sign in with Claude" : "Sign in to Codex"}
             </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "cli-check", provider: id })}>
-              Check again
-            </Button>
+            {!account.waiting && (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run({ action: "cli-check", provider: id })}>
+                Check again
+              </Button>
+            )}
           </>
         )}
         {account.connect === "cli" && account.available && account.installed === false && (

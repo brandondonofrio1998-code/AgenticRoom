@@ -21,6 +21,8 @@ export type ChatDoc = {
   status: "idle" | "working";
   messages: ChatMessage[];
   agent?: AgentId;
+  /** Another window this one works with: each hands its answer to the other, and Send to both starts them together. */
+  partner?: string;
   /** The Claude Code or Codex conversation behind this window, so a follow-up continues it. */
   session?: { agent: AgentId; id: string };
 };

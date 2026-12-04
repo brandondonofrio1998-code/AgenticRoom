@@ -44,6 +44,10 @@ The left list has an Accounts section:
 - **Gemini, Deepseek, and Kimi** take an API key kept in the vault. Deepseek and Kimi show the account balance. Gemini does not report a remaining percent.
 - **Cursor** keeps its usage inside Cursor. AgenticRoom cannot sign into that subscription.
 
+Sign in to Claude Code or Codex with the account row's button (Sign in with Claude / Sign in to Codex). It opens the tool's own browser login, and the row updates by itself when you finish. Anthropic does not let other apps use a Claude account's login directly, so Claude always goes through Claude Code.
+
+**Working together.** A window's "Works with" menu pairs it with another window. After one of them answers, it hands its answer to the other, which checks the work and does its part, for up to four hand-offs. An agent ends the exchange by replying DONE, and Stop ends it at once. The Both button sends one message to the pair at the same moment, with a note that they share the folder so they split the work and re-read files before editing. Pair a Claude Code window with a Codex window to have Claude and ChatGPT work on the same project. The ChatGPT account row alone only chats and cannot edit files.
+
 Each conversation has an account menu under its title. A signed-in model answers in that window, working in the conversation's project folder. If the Grok sign-in page shows a code instead of returning to AgenticRoom, paste the code (or the whole address) into the box under Sign in with Grok.
 
 Settings → Agent still has a local worker, an OpenAI-compatible endpoint (Ollama, or a key for OpenAI, OpenRouter, Groq, xAI, or Gemini), and the older single-reply Claude or Codex CLI path when `HOST_ALLOW_CLI=1`. Setting `HOST_ALLOW_CLI=1` also turns on the Claude Code and Codex windows when you run the web app from source; the desktop app turns them on itself.

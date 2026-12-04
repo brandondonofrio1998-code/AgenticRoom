@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SignInControls } from "@/components/host/accounts";
 import { MiniMarkdown } from "@/components/host/markdown";
+import { partnerOf } from "@/lib/relay";
 import type { AccountPublic, CanvasNode, HostState, Step } from "@/lib/types";
 
 export type AccountHooks = {
@@ -13,6 +14,7 @@ export type AccountHooks = {
   onAccounts: (accounts: AccountPublic[]) => void;
   onUseLocal: (chatId: string) => void;
   onStop: (chatId: string) => void;
+  onSendBoth: (chatId: string, prompt: string) => void;
 };
 
 export function NodeBody({
@@ -134,6 +136,8 @@ function ChatBody({
   if (!chat) return <Off label="This conversation is not in the vault." />;
   const last = chat.messages[chat.messages.length - 1];
   const working = busy || chat.status === "working";
+  const partner = partnerOf(state.chats, chat.id);
+  const partnerWorking = Boolean(partner && partner.status === "working");
   const project = state.projects.find((item) => item.id === chat.projectId);
   const account = chat.agent ? accountHooks?.accounts.find((item) => item.id === chat.agent) : undefined;
   // Accounts load separately from the vault; until they arrive, do not claim either way.
@@ -263,9 +267,27 @@ function ChatBody({
             Stop
           </Button>
         ) : (
-          <Button type="submit" disabled={working || blocked || !draft.trim()}>
-            Send
-          </Button>
+          <>
+            <Button type="submit" disabled={working || blocked || !draft.trim()}>
+              Send
+            </Button>
+            {partner && accountHooks && (
+              <Button
+                type="button"
+                variant="outline"
+                title={`Send this to ${partner.title} as well, so you both work on it now`}
+                disabled={working || partnerWorking || blocked || !draft.trim()}
+                onClick={() => {
+                  const prompt = draft.trim();
+                  if (!prompt || !node.chatId) return;
+                  setDraft("");
+                  accountHooks.onSendBoth(node.chatId, prompt);
+                }}
+              >
+                Both
+              </Button>
+            )}
+          </>
         )}
       </form>
     </div>
