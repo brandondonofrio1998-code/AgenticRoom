@@ -53,6 +53,38 @@ export async function runAgent(input: {
     }
   }
 
+  if (chat.agent) {
+    // A signed-in agent is the agent: it answers for itself. The local worker stays out of its way,
+    // so it never edits the page, opens windows or runs commands on that agent's behalf.
+    const name = accountName(chat.agent);
+    const steps: { label: string; detail: string }[] = [];
+    const asked = project ? `${projectSnapshot(project, folder)}\n\n${input.prompt}` : input.prompt;
+    const spoken = await replyWithAccount(chat.agent, asked, "");
+    if (!spoken.connected) {
+      throw new NotSignedInError(`${name} is not signed in. Sign in from this window, or switch it to the local worker.`);
+    }
+    steps.push(spoken.text ? { label: `Asked ${name}`, detail: "Signed-in account" } : { label: `${name} did not answer`, detail: "Nothing was changed" });
+    const stamp = () => new Date().toISOString();
+    const done: ChatDoc = {
+      ...readChat(chat.id),
+      status: "idle",
+      messages: [
+        ...chat.messages,
+        { id: nodeId("user"), role: "user", text: input.shown || input.prompt, at: stamp(), steps: [] },
+        {
+          id: nodeId("assistant"),
+          role: "assistant",
+          text: spoken.text || `${name} did not answer. Try again, or check the account in the list.`,
+          at: stamp(),
+          steps,
+          by: name,
+        },
+      ],
+    };
+    writeChat(done);
+    return { chat: done, canvasId: input.canvasId, changed: [] };
+  }
+
   const plan = planTurn({
     prompt: input.prompt,
     projectName: project?.name || "the vault",
@@ -103,30 +135,6 @@ export async function runAgent(input: {
     });
   }
 
-  if (plan.newAgent && project) {
-    const id = nodeId("agent").replace("node-", "");
-    const created: ChatDoc = {
-      id,
-      title: plan.newAgent.title,
-      projectId: project.id,
-      status: "idle",
-      messages: [],
-    };
-    writeChat(created);
-    placeFresh(input.canvasId, {
-      id: `node-${id}`,
-      kind: "chat",
-      title: created.title,
-      x: 0,
-      y: 0,
-      w: 380,
-      h: 420,
-      z: 1,
-      chatId: created.id,
-      projectId: project.id,
-    });
-  }
-
   let reply = plan.reply;
   const steps = [...plan.steps];
   if (plan.terminal && folder) {
@@ -161,6 +169,47 @@ export async function runAgent(input: {
   };
   writeChat(next);
   return { chat: next, canvasId: input.canvasId, changed };
+}
+
+/**
+ * Accounts like ChatGPT cannot open files. Give them the project's file list and its main page,
+ * so they work from the real project instead of asking the person to paste it.
+ */
+export function projectSnapshot(project: { name: string }, folder: string | null): string {
+  if (!folder) return `Project: ${project.name} (no folder yet).`;
+  const names: string[] = [];
+  const skip = new Set(["node_modules", ".git", ".next", "dist", "build", "out"]);
+  const walk = (dir: string, depth: number) => {
+    if (names.length >= 80 || depth > 3) return;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (names.length >= 80) return;
+      if (entry.name.startsWith(".") || skip.has(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full, depth + 1);
+      else names.push(path.relative(folder, full).replace(/\\/g, "/"));
+    }
+  };
+  walk(folder, 0);
+  let main = "";
+  for (const candidate of ["site/index.html", "index.html", "README.md"]) {
+    try {
+      main = fs.readFileSync(inside(folder, candidate), "utf8").slice(0, 6000);
+      if (main) {
+        main = `\n\nContents of ${candidate}:\n${main}`;
+        break;
+      }
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  const list = names.length ? names.join("\n") : "(no files yet)";
+  return `Project: ${project.name}. Files in its folder:\n${list}${main}`;
 }
 
 function placeFresh(canvasId: string, node: CanvasNode): CanvasDoc {

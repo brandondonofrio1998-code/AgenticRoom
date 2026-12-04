@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     const id = randomUUID().slice(0, 8);
     let node: CanvasNode;
     if (kind === "chat") {
-      const title = String(body.title || `Conversation ${listChats().length + 1}`).slice(0, 48);
+      const title = String(body.title || `Agent ${listChats().length + 1}`).slice(0, 48);
       const chat: ChatDoc = {
         id: `chat${id}`,
         title,
@@ -76,6 +76,22 @@ export async function POST(request: Request) {
 
     node.id = `node-${id}`;
     const canvas = placeNode(canvasId, node);
+    return Response.json({ canvas });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const body = await request.json();
+    const title = String(body.title ?? "").replace(/\s+/g, " ").trim().slice(0, 48);
+    if (!title) throw new Error("Give the window a name.");
+    const canvas = readCanvas(String(body.canvasId || ""));
+    const node = canvas.nodes.find((item) => item.id === String(body.nodeId || ""));
+    if (!node) throw new Error("That window is not on this canvas.");
+    node.title = title;
+    writeJson(`canvases/${canvas.id}.json`, canvas);
     return Response.json({ canvas });
   } catch (error) {
     return jsonError(error);

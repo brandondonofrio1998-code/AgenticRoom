@@ -21,10 +21,34 @@ export type ChatDoc = {
   status: "idle" | "working";
   messages: ChatMessage[];
   agent?: AgentId;
-  /** Another window this one works with: each hands its answer to the other, and Send to both starts them together. */
+  /** Left over from 0.3.0, when two windows could be paired. Conversations replace that; nothing reads it now. */
   partner?: string;
   /** The Claude Code or Codex conversation behind this window, so a follow-up continues it. */
   session?: { agent: AgentId; id: string };
+};
+
+/** One line of a conversation: what the person said, or what one agent answered. */
+export type RoomMessage = {
+  id: string;
+  role: "user" | "agent";
+  text: string;
+  at: string;
+  /** The agent window that spoke, for role "agent". */
+  chatId?: string;
+  /** The window's name and the account behind it, as they were when it spoke. */
+  title?: string;
+  by?: string;
+  steps?: Step[];
+};
+
+/** A conversation: a room where agent windows meet and talk. It is not an agent and has no account. */
+export type RoomDoc = {
+  id: string;
+  title: string;
+  projectId: string | null;
+  /** Ids of the agent windows taking part. */
+  members: string[];
+  messages: RoomMessage[];
 };
 
 export type UsageView = {
@@ -137,6 +161,7 @@ export type HostState = {
   canvases: { id: string; name: string }[];
   canvas: CanvasDoc;
   chats: ChatDoc[];
+  rooms: RoomDoc[];
   projects: ProjectDoc[];
   projectFiles: ProjectFile[];
   notes: NoteDoc[];

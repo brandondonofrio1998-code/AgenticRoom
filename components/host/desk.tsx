@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Maximize2, Minimize2, X } from "lucide-react";
+import { Maximize2, Minimize2, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   clampRect,
@@ -21,7 +21,114 @@ export type DeskWindow = {
   /** Shown under the title: the account picker for a conversation, or the kind of window. */
   subtitle: ReactNode;
   body: ReactNode;
+  /** Chats and cards can be renamed; notes and projects take their name from the file or folder. */
+  renamable?: boolean;
+  /** Chats and cards can be deleted for good; closing a window only hides it. */
+  deletable?: boolean;
 };
+
+/** A trash button that asks once: the first press turns it into "Delete?", the second deletes. */
+export function ConfirmDelete({ label, onConfirm, className }: { label: string; onConfirm: () => void; className?: string }) {
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!asking) return;
+    const timer = window.setTimeout(() => setAsking(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [asking]);
+  if (asking) {
+    return (
+      <Button
+        variant="destructive"
+        size="xs"
+        aria-label={`Confirm: ${label}`}
+        className={className}
+        onClick={() => {
+          setAsking(false);
+          onConfirm();
+        }}
+        onBlur={() => setAsking(false)}
+        autoFocus
+      >
+        Delete?
+      </Button>
+    );
+  }
+  return (
+    <Button variant="ghost" size="icon-xs" aria-label={label} title={label} className={className} onClick={() => setAsking(true)}>
+      <Trash2 />
+    </Button>
+  );
+}
+
+/** The window title. Double-click it, or press the pencil, to rename; Enter saves and Escape cancels. */
+export function WindowTitle({
+  win,
+  onRename,
+  onDelete,
+}: {
+  win: DeskWindow;
+  onRename?: (id: string, title: string) => void;
+  onDelete?: (id: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(win.title);
+  const can = Boolean(onRename && win.renamable);
+
+  function start() {
+    setDraft(win.title);
+    setEditing(true);
+  }
+  function finish(save: boolean) {
+    setEditing(false);
+    const next = draft.replace(/\s+/g, " ").trim();
+    if (save && next && next !== win.title) onRename?.(win.id, next);
+  }
+
+  return (
+    <>
+      <div className="min-w-0 flex-1">
+        {editing ? (
+          <input
+            autoFocus
+            aria-label={`Rename ${win.title}`}
+            value={draft}
+            maxLength={48}
+            className="w-full border-b border-primary bg-transparent font-heading text-lg leading-tight text-primary outline-none"
+            onChange={(event) => setDraft(event.target.value)}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={() => finish(true)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") finish(true);
+              if (event.key === "Escape") finish(false);
+            }}
+          />
+        ) : (
+          <p
+            className="truncate font-heading text-lg leading-tight text-primary"
+            title={can ? "Double-click to rename" : undefined}
+            onDoubleClick={
+              can
+                ? (event) => {
+                    event.stopPropagation();
+                    start();
+                  }
+                : undefined
+            }
+          >
+            {win.title}
+          </p>
+        )}
+        <div className="min-w-0">{win.subtitle}</div>
+      </div>
+      {can && !editing && (
+        <Button variant="ghost" size="icon-xs" aria-label={`Rename ${win.title}`} onClick={start}>
+          <Pencil />
+        </Button>
+      )}
+      {onDelete && win.deletable && !editing && <ConfirmDelete label={`Delete ${win.title}`} onConfirm={() => onDelete(win.id)} />}
+    </>
+  );
+}
 
 type Gesture = {
   id: string;
@@ -44,6 +151,8 @@ export function Desk({
   onLayout,
   onFocus,
   onClose,
+  onRename,
+  onDelete,
   onBounds,
 }: {
   windows: DeskWindow[];
@@ -52,6 +161,8 @@ export function Desk({
   onLayout: (next: Record<string, WindowLayout>) => void;
   onFocus: (id: string) => void;
   onClose: (id: string) => void;
+  onRename?: (id: string, title: string) => void;
+  onDelete?: (id: string) => void;
   onBounds: (bounds: Bounds) => void;
 }) {
   const area = useRef<HTMLDivElement>(null);
@@ -217,10 +328,7 @@ export function Desk({
                 toggleMax(win.id);
               }}
             >
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-heading text-lg leading-tight text-primary">{win.title}</p>
-                <div className="min-w-0">{win.subtitle}</div>
-              </div>
+              <WindowTitle win={win} onRename={onRename} onDelete={onDelete} />
               <Button
                 variant="ghost"
                 size="icon-xs"
