@@ -4,14 +4,15 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { SignInControls } from "@/components/host/accounts";
 import { MiniMarkdown } from "@/components/host/markdown";
-import type { CanvasNode, HostState } from "@/lib/types";
+import type { AccountPublic, CanvasNode, HostState } from "@/lib/types";
 
-const SUGGESTIONS: { label: string; prompt: string }[] = [
-  { label: "New headline", prompt: "Change the hero headline to Keep the trail close." },
-  { label: "Pro is $12", prompt: "Set the Pro price to $12 a month and mention flows." },
-  { label: "Friday card", prompt: "Make a countdown card called Friday launch." },
-];
+export type AccountHooks = {
+  accounts: AccountPublic[];
+  onAccounts: (accounts: AccountPublic[]) => void;
+  onUseLocal: (chatId: string) => void;
+};
 
 export function NodeBody({
   node,
@@ -21,6 +22,7 @@ export function NodeBody({
   onSend,
   onTerminal,
   onPass,
+  accountHooks,
 }: {
   node: CanvasNode;
   state: HostState;
@@ -29,6 +31,7 @@ export function NodeBody({
   onSend: (chatId: string, prompt: string) => void;
   onTerminal: (projectId: string, command: string) => Promise<string>;
   onPass: (fromId: string, toId: string) => void;
+  accountHooks?: AccountHooks;
 }) {
   const plugins = state.settings.plugins;
   if (node.kind === "note" && !plugins.notes) return <Off label="Notes are off. Turn them on in Settings." />;
@@ -44,6 +47,7 @@ export function NodeBody({
         busy={busy}
         onSend={onSend}
         onPass={onPass}
+        accountHooks={accountHooks}
       />
     );
   }
@@ -106,31 +110,39 @@ function ChatBody({
   busy,
   onSend,
   onPass,
+  accountHooks,
 }: {
   node: CanvasNode;
   state: HostState;
   busy: boolean;
   onSend: (chatId: string, prompt: string) => void;
   onPass: (fromId: string, toId: string) => void;
+  accountHooks?: AccountHooks;
 }) {
   const chat = state.chats.find((item) => item.id === node.chatId);
   const [draft, setDraft] = useState("");
   const others = state.canvas.nodes.filter((item) => item.kind === "chat" && item.id !== node.id);
-  if (!chat) return <Off label="This agent is not in the vault." />;
+  if (!chat) return <Off label="This conversation is not in the vault." />;
   const last = chat.messages[chat.messages.length - 1];
+  const project = state.projects.find((item) => item.id === chat.projectId);
+  const account = chat.agent ? accountHooks?.accounts.find((item) => item.id === chat.agent) : undefined;
+  // Accounts load separately from the vault; until they arrive, do not claim either way.
+  const blocked = Boolean(chat.agent && accountHooks && (!account || !account.signedIn));
+  const speaker = account?.name || (chat.agent ? chat.agent : "Local worker");
 
   return (
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
-        {chat.messages.length === 0 && (
+        {chat.messages.length === 0 && !blocked && (
           <p className="text-[13px] leading-5 text-muted-foreground">
-            This agent edits {state.projects.find((item) => item.id === chat.projectId)?.name || "the vault"}. Ask it to change the page.
+            {chat.agent ? `${speaker} answers here` : "The local worker answers here"}
+            {project ? `, working in ${project.name}.` : ". Add a project to give it a folder to work in."}
           </p>
         )}
         {chat.messages.map((message) => (
           <article key={message.id} className="space-y-1">
             <p className="font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
-              {message.role === "user" ? "You" : chat.title}
+              {message.role === "user" ? "You" : message.by || "Agent"}
             </p>
             {message.role === "assistant" && message.steps.length > 0 && message.id === last?.id && (
               <ol className="space-y-1">
@@ -145,22 +157,26 @@ function ChatBody({
             <p className="text-[13px] leading-5 whitespace-pre-wrap">{message.text}</p>
           </article>
         ))}
-        {busy && <p className="text-[12px] text-primary">Working through the project files…</p>}
+        {busy && <p className="text-[12px] text-primary">Working…</p>}
+        {blocked && accountHooks && (
+          <div role="alert" className="space-y-2 border border-primary/60 bg-primary/5 p-3">
+            <p className="font-heading text-base text-primary">
+              {account ? `${account.name} is not signed in` : "Checking this account…"}
+            </p>
+            {account && (
+              <>
+                <p className="text-[12px] leading-5 text-muted-foreground">
+                  Messages here go to {account.name}. Sign in to send, or switch this window to the local worker.
+                </p>
+                <SignInControls account={account} onChange={accountHooks.onAccounts} compact />
+                <Button size="sm" variant="ghost" onClick={() => accountHooks.onUseLocal(chat.id)}>
+                  Use the local worker instead
+                </Button>
+              </>
+            )}
+          </div>
+        )}
       </div>
-      {chat.messages.length < 3 && (
-        <div className="flex flex-wrap gap-1 px-3 pb-1">
-          {SUGGESTIONS.map((suggestion) => (
-            <button
-              key={suggestion.label}
-              type="button"
-              className="border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:text-primary"
-              onClick={() => setDraft(suggestion.prompt)}
-            >
-              {suggestion.label}
-            </button>
-          ))}
-        </div>
-      )}
       {state.settings.plugins.flows && others.length > 0 && (
         <label className="flex items-center gap-2 px-3 pb-1 text-[11px] text-muted-foreground">
           Pass finished work to
@@ -172,7 +188,7 @@ function ChatBody({
               event.target.value = "";
             }}
           >
-            <option value="">Choose an agent</option>
+            <option value="">Choose a window</option>
             {others.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.title}
@@ -186,7 +202,7 @@ function ChatBody({
         onSubmit={(event) => {
           event.preventDefault();
           const prompt = draft.trim();
-          if (!prompt || busy || !node.chatId) return;
+          if (!prompt || busy || blocked || !node.chatId) return;
           setDraft("");
           onSend(node.chatId, prompt);
         }}
@@ -200,12 +216,12 @@ function ChatBody({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder="Ask for a change"
+          placeholder={blocked ? `Sign in to ${account?.name || "this account"} to send` : `Message ${speaker}`}
           rows={2}
           className="min-h-0 resize-none text-[13px]"
           aria-label={`Message ${chat.title}`}
         />
-        <Button type="submit" disabled={busy || !draft.trim()}>
+        <Button type="submit" disabled={busy || blocked || !draft.trim()}>
           Send
         </Button>
       </form>

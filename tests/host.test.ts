@@ -10,16 +10,39 @@ import { allowedModelUrl } from "../lib/providers";
 import { readSlots } from "../lib/agent/slots";
 import { runAgent } from "../lib/agent/run";
 import { inside } from "../lib/paths";
+import { commandArgs } from "../lib/terminal";
 import { compareSemver } from "../lib/semver";
 import { fromRelease } from "../lib/updates";
 import { HOST_VERSION } from "../lib/version";
-import { readText, resetVault } from "../lib/vault";
+import { addProject, ensureVault, listChats, listProjects, projectFiles, readCanvas, readState, removeProject, resetVault } from "../lib/vault";
+import { GAP, MIN_W, clampRect, placeRect, snapMove, snapResize, tileRects } from "../lib/windows";
+import { NotSignedInError } from "../lib/agent/run";
+import { finishGrokWithCode } from "../lib/accounts/connect";
+import type { ChatDoc, Settings } from "../lib/types";
 
-const page = fs.readFileSync(
-  path.join(process.cwd(), "seed/vault/projects/northline/site/index.html"),
-  "utf8",
-);
-const htmlPath = "projects/northline/site/index.html";
+const page = fs.readFileSync(path.join(process.cwd(), "tests/fixtures/northline.html"), "utf8");
+const htmlPath = "site/index.html";
+
+const localSettings: Settings = {
+  provider: "local",
+  compatibleBaseUrl: "",
+  compatibleModel: "",
+  compatibleKey: "",
+  plugins: { notes: true, terminal: true, web: true, flows: true, cards: true },
+  updateFeedUrl: "",
+  theme: "phosphor",
+};
+
+function freshVault(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "host-vault-"));
+  process.env.HOST_VAULT = dir;
+  return dir;
+}
+
+function writeChatFile(vault: string, chat: ChatDoc): void {
+  fs.mkdirSync(path.join(vault, "chats"), { recursive: true });
+  fs.writeFileSync(path.join(vault, "chats", `${chat.id}.json`), JSON.stringify(chat));
+}
 
 test("allows only local or known model hosts", () => {
   assert.equal(allowedModelUrl(""), true);
@@ -102,6 +125,14 @@ test("reads the latest GitHub release", () => {
   assert.throws(() => fromRelease({ tag_name: "nightly" }, "now"));
 });
 
+test("terminal commands use what each system has", () => {
+  assert.deepEqual(commandArgs("ls", "linux"), ["ls", "-la"]);
+  assert.deepEqual(commandArgs("ls", "win32"), ["cmd", "/d", "/c", "dir"]);
+  assert.deepEqual(commandArgs("npm test", "win32"), ["cmd", "/d", "/c", "npm", "test"]);
+  assert.deepEqual(commandArgs("git status", "win32"), ["git", "status", "--short"]);
+  assert.equal(commandArgs("rm -rf /", "linux"), null);
+});
+
 test("rejects paths that leave the vault", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "host-vault-"));
   assert.equal(inside(root, "notes/a.md"), path.join(root, "notes/a.md"));
@@ -172,25 +203,208 @@ test("passes a finished answer into the changelog", () => {
   assert.equal(readSlots(plan.writes[0].contents)["changelog-body"], "Pro is now $12 a month.");
 });
 
-test("agent run writes the page inside a fresh vault", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "host-run-"));
-  process.env.HOST_VAULT = dir;
+test("a new vault starts empty: one workspace, default settings, nothing sampled", async () => {
+  const vault = freshVault();
   resetVault();
+  const state = await readState();
+  assert.equal(state.canvases.length, 1);
+  assert.equal(state.canvas.name, "Workspace");
+  assert.equal(state.canvas.nodes.length, 0);
+  assert.equal(state.chats.length, 0);
+  assert.equal(state.projects.length, 0);
+  assert.equal(state.notes.length, 0);
+  assert.equal(state.settings.provider, "local");
+  assert.equal(state.settings.theme, "phosphor");
+  assert.equal(fs.existsSync(path.join(vault, "projects", "northline")), false);
+  delete process.env.HOST_VAULT;
+});
+
+test("an older vault drops the sample content once and keeps the person's own work", () => {
+  const vault = freshVault();
+  const seed = path.join(process.cwd(), "seed", "vault");
+  fs.cpSync(seed, vault, { recursive: true });
+  fs.rmSync(path.join(vault, "meta.json"));
+  fs.rmSync(path.join(vault, "canvases", "workspace.json"));
+  fs.mkdirSync(path.join(vault, "projects", "northline", "site"), { recursive: true });
+  fs.writeFileSync(path.join(vault, "projects", "northline", "project.json"), JSON.stringify({ id: "northline", name: "Northline", folder: "projects/northline", summary: "" }));
+  fs.writeFileSync(path.join(vault, "projects", "northline", "site", "index.html"), page);
+  fs.mkdirSync(path.join(vault, "notes"));
+  fs.writeFileSync(path.join(vault, "notes", "welcome.md"), "# How this canvas works\n");
+  fs.writeFileSync(path.join(vault, "notes", "mine.md"), "# Mine\n");
+  for (const id of ["pricing", "changelog", "desk"]) {
+    writeChatFile(vault, { id, title: id, projectId: "northline", status: "idle", messages: [] });
+  }
+  writeChatFile(vault, { id: "chatmine", title: "Mine", projectId: "northline", status: "idle", messages: [] });
+  const node = (id: string, extra: object) => ({ id, kind: "chat", title: id, x: 0, y: 0, w: 300, h: 300, z: 1, ...extra });
+  fs.writeFileSync(
+    path.join(vault, "canvases", "studio.json"),
+    JSON.stringify({
+      id: "studio",
+      name: "Studio",
+      pan: { x: 0, y: 0 },
+      zoom: 1,
+      nodes: [node("node-pricing", { chatId: "pricing" }), node("node-mine", { chatId: "chatmine" }), node("node-web", { kind: "web", projectId: "northline" })],
+      edges: [{ id: "e", from: "node-pricing", to: "node-mine" }],
+    }),
+  );
+  fs.writeFileSync(
+    path.join(vault, "canvases", "field-notes.json"),
+    JSON.stringify({ id: "field-notes", name: "Field notes", pan: { x: 0, y: 0 }, zoom: 1, nodes: [node("node-desk", { chatId: "desk" })], edges: [] }),
+  );
+
+  ensureVault();
+  assert.deepEqual(listChats().map((chat) => chat.id), ["chatmine"]);
+  assert.equal(listProjects().length, 0);
+  assert.equal(fs.existsSync(path.join(vault, "notes", "welcome.md")), false);
+  assert.equal(fs.existsSync(path.join(vault, "notes", "mine.md")), true);
+  assert.equal(fs.existsSync(path.join(vault, "canvases", "field-notes.json")), false);
+  const studio = readCanvas("studio");
+  assert.equal(studio.name, "Workspace");
+  assert.deepEqual(studio.nodes.map((item) => item.id), ["node-mine"]);
+  assert.equal(studio.edges.length, 0);
+
+  // Only once: something the person later names "welcome.md" stays.
+  fs.writeFileSync(path.join(vault, "notes", "welcome.md"), "# Welcome back\n");
+  ensureVault();
+  assert.equal(fs.existsSync(path.join(vault, "notes", "welcome.md")), true);
+  delete process.env.HOST_VAULT;
+});
+
+test("projects are real folders, listed without node_modules, and removing one leaves the folder", () => {
+  freshVault();
+  resetVault();
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "host-project-"));
+  fs.mkdirSync(path.join(folder, "src"));
+  fs.writeFileSync(path.join(folder, "src", "app.ts"), "export {};\n");
+  fs.mkdirSync(path.join(folder, "node_modules", "big"), { recursive: true });
+  fs.writeFileSync(path.join(folder, "node_modules", "big", "index.js"), "");
+  assert.throws(() => addProject({ path: "relative/path" }), /full path/);
+  assert.throws(() => addProject({ path: path.join(folder, "missing") }), /does not exist/);
+  const project = addProject({ path: folder });
+  assert.equal(project.path, path.resolve(folder));
+  assert.equal(project.name, path.basename(folder));
+  assert.equal(addProject({ path: folder }).id, project.id, "adding the same folder twice reuses it");
+  assert.deepEqual(projectFiles(project).map((file) => file.name), ["src/app.ts"]);
+  removeProject(project.id);
+  assert.equal(listProjects().length, 0);
+  assert.equal(fs.existsSync(path.join(folder, "src", "app.ts")), true);
+
+  const inVault = addProject({ name: "My App" });
+  assert.equal(inVault.id, "my-app");
+  assert.equal(inVault.path, undefined);
+  delete process.env.HOST_VAULT;
+});
+
+test("starting over keeps sign-ins", () => {
+  const vault = freshVault();
+  resetVault();
+  fs.writeFileSync(path.join(vault, "accounts.json"), JSON.stringify({ hostId: "x", claudeReady: true }));
+  addProject({ name: "Gone" });
+  resetVault();
+  assert.equal(listProjects().length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(vault, "accounts.json"), "utf8")).claudeReady, true);
+  delete process.env.HOST_VAULT;
+});
+
+test("a window whose account is not signed in refuses to send instead of using the local worker", async () => {
+  const vault = freshVault();
+  resetVault();
+  writeChatFile(vault, { id: "chatgrok", title: "Grok", projectId: null, status: "idle", messages: [], agent: "grok" });
+  await assert.rejects(
+    runAgent({ chatId: "chatgrok", canvasId: "workspace", prompt: "Make a note called Hi.", settings: localSettings }),
+    (error: unknown) => error instanceof NotSignedInError && /Grok is not signed in/.test(error.message),
+  );
+  const chat = listChats().find((item) => item.id === "chatgrok");
+  assert.equal(chat?.messages.length, 0, "nothing was answered in its place");
+  assert.equal(fs.existsSync(path.join(vault, "notes", "hi.md")), false);
+  delete process.env.HOST_VAULT;
+});
+
+test("a pasted Grok code needs a sign-in that is waiting", async () => {
+  freshVault();
+  resetVault();
+  await assert.rejects(finishGrokWithCode("abc123"), /Sign in with Grok first/);
+  delete process.env.HOST_VAULT;
+});
+
+test("windows snap to the workspace edges and to each other", () => {
+  const bounds = { w: 1200, h: 800 };
+  const left = snapMove({ x: 15, y: 300, w: 400, h: 300 }, [], bounds);
+  assert.equal(left.rect.x, GAP);
+  assert.ok(left.guides.some((line) => line.axis === "x" && line.pos === GAP));
+
+  const other = { x: 6, y: 6, w: 400, h: 500 };
+  const beside = snapMove({ x: 418, y: 40, w: 300, h: 300 }, [other], bounds);
+  assert.equal(beside.rect.x, other.x + other.w + GAP, "locks just right of the neighbour");
+  assert.ok(beside.guides.some((line) => line.axis === "x" && line.pos === other.x + other.w + GAP));
+
+  const aligned = snapMove({ x: 103, y: 520, w: 300, h: 200 }, [other], bounds);
+  assert.equal(aligned.rect.x + aligned.rect.w, other.x + other.w, "a right edge lines up with the neighbour's right edge");
+  const overhang = snapMove({ x: 110, y: 520, w: 300, h: 200 }, [other], { w: 1200, h: 800 });
+  assert.notEqual(overhang.rect.x + overhang.rect.w, other.x + other.w + GAP, "never locks just past a neighbour's far edge");
+
+  const free = snapMove({ x: 500, y: 300, w: 300, h: 200 }, [other], bounds);
+  assert.deepEqual(free.rect, { x: 500, y: 300, w: 300, h: 200 });
+  assert.equal(free.guides.length, 0);
+
+  const loose = snapMove({ x: 15, y: 300, w: 400, h: 300 }, [], bounds, 0);
+  assert.equal(loose.rect.x, 15, "a zero threshold moves freely");
+
+  const off = snapMove({ x: -300, y: 2000, w: 400, h: 300 }, [], bounds);
+  assert.ok(off.rect.x >= 0 && off.rect.y + off.rect.h <= bounds.h, "stays inside the workspace");
+});
+
+test("resizing snaps the moving edge and keeps a minimum size", () => {
+  const bounds = { w: 1200, h: 800 };
+  const other = { x: 700, y: 6, w: 400, h: 500 };
+  const grown = snapResize({ x: 6, y: 6, w: 680, h: 400 }, "e", [other], bounds);
+  assert.equal(grown.rect.x + grown.rect.w, other.x - GAP);
+  const tiny = snapResize({ x: 6, y: 6, w: 20, h: 20 }, "se", [], bounds);
+  assert.ok(tiny.rect.w >= MIN_W && tiny.rect.h >= 200);
+  const tall = snapResize({ x: 6, y: 6, w: 400, h: 786 }, "s", [], bounds);
+  assert.equal(tall.rect.y + tall.rect.h, bounds.h - GAP);
+});
+
+test("tiling fills the workspace without overlap, and new windows find room", () => {
+  const bounds = { w: 1200, h: 800 };
+  for (const count of [1, 2, 3, 4, 5, 7]) {
+    const rects = tileRects(count, bounds);
+    assert.equal(rects.length, count);
+    for (const r of rects) {
+      assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= bounds.w && r.y + r.h <= bounds.h, `inside for ${count}`);
+    }
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i];
+        const b = rects[j];
+        const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        assert.equal(overlap, false, `no overlap for ${count}`);
+      }
+    }
+  }
+  assert.equal(tileRects(3, { w: 700, h: 600 }).every((r) => r.w >= MIN_W), true, "drops columns when narrow");
+  const first = placeRect([], bounds);
+  assert.equal(first.x, GAP);
+  const second = placeRect([first], bounds);
+  assert.equal(second.x, first.x + first.w + GAP);
+  assert.deepEqual(clampRect({ x: 5000, y: 5000, w: 400, h: 300 }, bounds), { x: 800, y: 500, w: 400, h: 300 });
+});
+
+test("agent run edits the page inside the project folder", async () => {
+  const vault = freshVault();
+  resetVault();
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "host-site-"));
+  fs.mkdirSync(path.join(folder, "site"));
+  fs.writeFileSync(path.join(folder, "site", "index.html"), page);
+  const project = addProject({ path: folder });
+  writeChatFile(vault, { id: "chatlocal", title: "Local", projectId: project.id, status: "idle", messages: [] });
   const result = await runAgent({
-    chatId: "pricing",
-    canvasId: "studio",
+    chatId: "chatlocal",
+    canvasId: "workspace",
     prompt: "Change the hero headline to Keep the trail close.",
-    settings: {
-      provider: "local",
-      compatibleBaseUrl: "",
-      compatibleModel: "",
-      compatibleKey: "",
-      plugins: { notes: true, terminal: true, web: true, flows: true, cards: true },
-      updateFeedUrl: "",
-      theme: "phosphor",
-    },
+    settings: localSettings,
   });
-  const saved = readText(htmlPath);
+  const saved = fs.readFileSync(path.join(folder, "site", "index.html"), "utf8");
   assert.equal(readSlots(saved)["hero-title"], "Keep the trail close");
   assert.ok(result.changed.includes(htmlPath));
   const chat = result.chat.messages.at(-1);

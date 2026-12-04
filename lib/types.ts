@@ -6,6 +6,8 @@ export type ChatMessage = {
   text: string;
   at: string;
   steps: Step[];
+  /** Who answered: an account name, or "Local worker". Older messages do not have it. */
+  by?: string;
 };
 
 export type AgentId = "claude" | "chatgpt" | "grok" | "cursor" | "deepseek" | "gemini" | "kimi";
@@ -74,8 +76,11 @@ export type CanvasDoc = {
 export type ProjectDoc = {
   id: string;
   name: string;
+  /** Vault-relative folder that holds project.json (and the files, for a project made inside the vault). */
   folder: string;
   summary: string;
+  /** Absolute path of a folder on this computer. When set, the project's files live there, not in the vault. */
+  path?: string;
 };
 
 export type PluginFlags = {

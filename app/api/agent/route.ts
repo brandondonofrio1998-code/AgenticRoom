@@ -1,4 +1,4 @@
-import { runAgent } from "@/lib/agent/run";
+import { NotSignedInError, runAgent } from "@/lib/agent/run";
 import { jsonError } from "@/lib/http";
 import { readSettings, readState } from "@/lib/vault";
 
@@ -18,6 +18,9 @@ export async function POST(request: Request) {
     });
     return Response.json(await readState(String(body.canvasId || "")));
   } catch (error) {
+    if (error instanceof NotSignedInError) {
+      return Response.json({ error: error.message, code: "not_signed_in" }, { status: 409 });
+    }
     return jsonError(error);
   }
 }

@@ -5,47 +5,143 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AccountPublic, AgentId } from "@/lib/types";
 
-export function AccountsSection({
-  accounts,
+type AccountReply = { accounts?: AccountPublic[]; error?: string; url?: string; message?: string };
+
+export async function accountAction(body: Record<string, string>): Promise<AccountReply> {
+  const response = await fetch("/api/accounts", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = (await response.json()) as AccountReply;
+  if (!response.ok) throw new Error(payload.error || "Could not update that account.");
+  return payload;
+}
+
+/**
+ * The sign-in buttons for one account. Used in the Accounts list and inside a conversation
+ * window whose account is not signed in yet.
+ */
+export function SignInControls({
+  account,
   onChange,
+  compact = false,
 }: {
-  accounts: AccountPublic[];
-  onChange: (accounts: AccountPublic[], message?: string) => void;
+  account: AccountPublic;
+  onChange: (accounts: AccountPublic[]) => void;
+  compact?: boolean;
 }) {
-  const [openId, setOpenId] = useState<AgentId | null>(null);
   const [key, setKey] = useState("");
-  const [busy, setBusy] = useState<AgentId | null>(null);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function post(body: Record<string, string>) {
-    const response = await fetch("/api/accounts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const payload = (await response.json()) as { accounts?: AccountPublic[]; error?: string; url?: string; message?: string };
-    if (!response.ok) throw new Error(payload.error || "Could not update that account.");
-    return payload;
-  }
-
-  async function run(id: AgentId, body: Record<string, string>) {
-    setBusy(id);
+  async function run(body: Record<string, string>) {
+    setBusy(true);
     setNotice(null);
     try {
-      const payload = await post(body);
-      if (payload.accounts) onChange(payload.accounts, payload.message);
+      const payload = await accountAction(body);
+      if (payload.accounts) onChange(payload.accounts);
       if (payload.url) {
         const popup = window.open(payload.url, "_blank", "noopener,noreferrer");
-        if (!popup) setNotice("Allow the pop-up, or open the sign-in page from the button again.");
+        if (!popup && !isDesktop()) setNotice("Allow the pop-up, or choose the button again.");
       }
       if (payload.message) setNotice(payload.message);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not update that account.");
     } finally {
-      setBusy(null);
+      setBusy(false);
       setKey("");
     }
   }
+
+  const id = account.id;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {account.connect === "oauth" && !account.signedIn && (
+          <Button size="sm" disabled={busy} onClick={() => void run({ action: "start", provider: id })}>
+            {account.waiting ? `Restart ${account.name} sign-in` : busy ? "Opening…" : `Sign in with ${account.name}`}
+          </Button>
+        )}
+        {id === "claude" && !account.signedIn && (
+          <>
+            <Button size="sm" disabled={busy} onClick={() => void run({ action: "claude-login" })}>
+              Open Claude sign-in
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "claude-check" })}>
+              Check again
+            </Button>
+          </>
+        )}
+        {account.signedIn && !compact && id !== "cursor" && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "signout", provider: id })}>
+            Sign out
+          </Button>
+        )}
+      </div>
+      {id === "grok" && account.waiting && !account.signedIn && (
+        <form
+          className="space-y-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run({ action: "grok-code", code }).then(() => setCode(""));
+          }}
+        >
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            If the Grok page shows a code instead of returning here, paste the code or the whole address.
+          </p>
+          <div className="flex gap-2">
+            <Input
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              placeholder="Code from the Grok page"
+              aria-label="Grok sign-in code"
+              autoComplete="off"
+              className="h-8"
+            />
+            <Button size="sm" type="submit" disabled={busy || code.trim().length < 4}>
+              Finish
+            </Button>
+          </div>
+        </form>
+      )}
+      {account.connect === "key" && (
+        <form
+          className="flex w-full gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run({ action: "key", provider: id, key });
+          }}
+        >
+          <Input
+            type="password"
+            value={key}
+            onChange={(event) => setKey(event.target.value)}
+            placeholder={account.signedIn ? "Replace the saved key" : `${account.name} API key`}
+            aria-label={`${account.name} API key`}
+            className="h-8"
+          />
+          <Button size="sm" type="submit" disabled={busy || key.trim().length < 8}>
+            Save
+          </Button>
+        </form>
+      )}
+      {account.error && <p className="text-[11px] leading-4 text-destructive">{account.error}</p>}
+      {notice && notice !== account.error && <p className="text-[11px] leading-4 text-muted-foreground">{notice}</p>}
+    </div>
+  );
+}
+
+export function AccountsSection({
+  accounts,
+  onChange,
+}: {
+  accounts: AccountPublic[];
+  onChange: (accounts: AccountPublic[]) => void;
+}) {
+  const [openId, setOpenId] = useState<AgentId | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   return (
     <section>
@@ -62,18 +158,13 @@ export function AccountsSection({
                 type="button"
                 className="flex w-full items-center gap-2 px-2 py-1.5 text-left"
                 aria-expanded={open}
-                onClick={() => {
-                  setKey("");
-                  setOpenId(open ? null : account.id);
-                }}
+                onClick={() => setOpenId(open ? null : account.id)}
               >
+                <StatusDot on={account.signedIn} />
                 <span className="min-w-0 flex-1 truncate text-sm">{account.name}</span>
                 {account.usage.remainingPercent != null && (
                   <span className="inline-block h-1.5 w-14 border border-border" aria-hidden>
-                    <span
-                      className="block h-full bg-primary"
-                      style={{ width: `${account.usage.remainingPercent}%` }}
-                    />
+                    <span className="block h-full bg-primary" style={{ width: `${account.usage.remainingPercent}%` }} />
                   </span>
                 )}
                 <span className="shrink-0 text-[11px] text-muted-foreground">{account.usage.summary}</span>
@@ -82,14 +173,17 @@ export function AccountsSection({
                 <div className="space-y-2 border-t px-2 py-2 text-[12px] leading-5 text-muted-foreground">
                   <p>{account.usage.detail}</p>
                   {account.accountLabel && <p className="text-foreground">{account.accountLabel}</p>}
-                  {account.error && <p className="text-destructive">{account.error}</p>}
                   {account.signedIn && account.models.length > 0 && (
                     <label className="block space-y-1 text-foreground">
                       Model
                       <select
                         className="w-full border bg-card px-2 py-1"
                         value={account.model || ""}
-                        onChange={(event) => void run(account.id, { action: "model", provider: account.id, model: event.target.value })}
+                        onChange={(event) => {
+                          void accountAction({ action: "model", provider: account.id, model: event.target.value })
+                            .then((payload) => payload.accounts && onChange(payload.accounts))
+                            .catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Could not change the model."));
+                        }}
                       >
                         {account.models.map((model) => (
                           <option key={model.id} value={model.id}>
@@ -99,49 +193,7 @@ export function AccountsSection({
                       </select>
                     </label>
                   )}
-                  <div className="flex flex-wrap gap-2">
-                    {account.connect === "oauth" && !account.signedIn && (
-                      <Button size="sm" disabled={busy === account.id} onClick={() => void run(account.id, { action: "start", provider: account.id })}>
-                        {account.waiting || busy === account.id ? "Waiting…" : `Sign in with ${account.name}`}
-                      </Button>
-                    )}
-                    {account.id === "claude" && (
-                      <>
-                        <Button size="sm" variant="outline" disabled={busy === account.id} onClick={() => void run(account.id, { action: "claude-login" })}>
-                          Open Claude sign-in
-                        </Button>
-                        <Button size="sm" disabled={busy === account.id} onClick={() => void run(account.id, { action: "claude-check" })}>
-                          Check again
-                        </Button>
-                      </>
-                    )}
-                    {account.connect === "key" && (
-                      <form
-                        className="flex w-full gap-2"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void run(account.id, { action: "key", provider: account.id, key });
-                        }}
-                      >
-                        <Input
-                          type="password"
-                          value={key}
-                          onChange={(event) => setKey(event.target.value)}
-                          placeholder={account.signedIn ? "Replace the saved key" : "API key"}
-                          aria-label={`${account.name} API key`}
-                          className="h-8"
-                        />
-                        <Button size="sm" type="submit" disabled={busy === account.id || key.trim().length < 8}>
-                          Save
-                        </Button>
-                      </form>
-                    )}
-                    {account.signedIn && account.id !== "cursor" && (
-                      <Button size="sm" variant="outline" disabled={busy === account.id} onClick={() => void run(account.id, { action: "signout", provider: account.id })}>
-                        Sign out
-                      </Button>
-                    )}
-                  </div>
+                  {account.id !== "cursor" && <SignInControls account={account} onChange={onChange} />}
                 </div>
               )}
             </li>
@@ -151,4 +203,17 @@ export function AccountsSection({
       {notice && <p className="px-1 pt-2 text-[11px] text-muted-foreground">{notice}</p>}
     </section>
   );
+}
+
+export function StatusDot({ on }: { on: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`inline-block size-2 shrink-0 rounded-full ${on ? "bg-primary shadow-[0_0_6px_var(--primary)]" : "border border-muted-foreground"}`}
+    />
+  );
+}
+
+function isDesktop(): boolean {
+  return typeof window !== "undefined" && Boolean((window as { agenticroom?: unknown }).agenticroom);
 }

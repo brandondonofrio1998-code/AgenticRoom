@@ -4,7 +4,7 @@ AgenticRoom is a free local workspace for running coding agents side by side. Yo
 
 There is no account and no payment. One running copy is one person’s workspace. A friend who installs AgenticRoom gets an empty vault of their own. Their chats and project files stay on their computer.
 
-The first canvas, Studio, is a sample project called Northline, a trail journal. The columns named Claude, ChatGPT, and Gemini are examples so you can see real agent names side by side. Ask Claude to change the page and the preview updates from the saved file. An arrow carries a finished answer to ChatGPT.
+A new copy opens to one empty workspace with default settings. Add a project (a folder you already code in), open a conversation, and pick which signed-in account it sends to. Every conversation, project, note, and card is a window you can drag, resize, and snap next to the others.
 
 ## Run it
 
@@ -20,12 +20,15 @@ npm test
 npm run lint
 ```
 
-The vault is created at `data/vault` the first time AgenticRoom starts, copied from `seed/vault`. Settings → Restore sample puts that copy back.
+The vault is created at `data/vault` the first time AgenticRoom starts, copied from `seed/vault`: one empty workspace and default settings. Settings → Start over clears the vault back to that, keeping sign-ins. Project folders elsewhere on the computer are never touched. A vault from 0.2.2 or earlier drops the old Northline sample once, on the first launch of 0.2.3, and keeps everything you made.
 
 ## What you can do
 
-- Pan the canvas, zoom, drag cards, and focus one card.
-- Run several agents. The local worker edits the Northline page, writes notes, builds cards, and can start another agent. No API key is required.
+- Add a project with Choose folder in the installed app (the system folder dialog), or type the folder's path in a browser. You can also start an empty project inside the vault.
+- Open as many windows as you want. Drag a title bar to move a window, and pull the corner grip or the right or bottom edge to resize. Edges snap to the workspace and to other windows, and an accent line shows the edge that is about to lock. Hold Alt to place a window freely. Double-click a title bar to fill the workspace. Tile arranges every open window in a grid. Positions are remembered.
+- On a phone or a narrow window, one window shows at a time at full width, with tabs to switch and the list in the side sheet.
+- Each conversation shows which account it sends to before you send. If that account is not signed in, the window says so and offers the sign-in right there, and nothing is sent until you sign in or switch the window to the local worker.
+- The local worker (no account needed) writes notes, builds cards, starts another conversation, runs `ls`, `git status`, or `npm test` in the project, and edits a `site/index.html` page when the project has one.
 - Pass work along a flow. When one chat finishes, its answer is sent to the next chat.
 - Turn notes, cards, the terminal, web pages, and flows on or off in Settings.
 - Run `ls` in the project terminal. `git` and `npm` run only when that project has its own `.git` or `package.json`.
@@ -41,7 +44,7 @@ The left list has an Accounts section:
 - **Gemini, Deepseek, and Kimi** take an API key kept in the vault. Deepseek and Kimi show the account balance. Gemini does not report a remaining percent.
 - **Cursor** keeps its usage inside Cursor. AgenticRoom cannot sign into that subscription.
 
-Each conversation has an account menu. The local worker still edits the sample page, then the signed-in model adds its reply.
+Each conversation has an account menu under its title. A signed-in model answers in that window, working in the conversation's project folder. If the Grok sign-in page shows a code instead of returning to AgenticRoom, paste the code (or the whole address) into the box under Sign in with Grok.
 
 Settings → Agent still has a local worker, an OpenAI-compatible endpoint (Ollama, or a key for OpenAI, OpenRouter, Groq, xAI, or Gemini), and the Claude or Codex CLIs when `HOST_ALLOW_CLI=1`.
 

@@ -177,8 +177,14 @@ export function SettingsDialog({
             ))}
           </fieldset>
           <p className="text-[12px] leading-5 text-muted-foreground">
-            Updates compare this copy with the feed shipped in the app. Vault: {state.vaultPath}
+            Updates compare this copy with the latest GitHub release. Vault: {state.vaultPath}
           </p>
+          {confirmReset && (
+            <p role="alert" className="text-[13px] leading-5 text-destructive">
+              Start over clears every conversation, note, card, and project in the list. Sign-ins are kept, and
+              project folders elsewhere on this computer are not touched.
+            </p>
+          )}
           {error && <p className="text-[13px] text-destructive">{error}</p>}
         </div>
         <DialogFooter>
@@ -194,13 +200,13 @@ export function SettingsDialog({
                   onOpenChange(false);
                 }}
               >
-                Replace the vault
+                Clear and start over
               </Button>
             </>
           ) : (
             <>
               <Button variant="outline" onClick={() => setConfirmReset(true)}>
-                Restore sample
+                Start over
               </Button>
               <Button onClick={() => void save()} disabled={saving}>
                 {saving ? "Saving…" : "Save"}

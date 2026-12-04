@@ -10,8 +10,16 @@ const COMMANDS: Record<string, string[]> = {
   "npm run lint": ["npm", "run", "lint"],
 };
 
-export function commandArgs(command: string): string[] | null {
-  return COMMANDS[command] ? [...COMMANDS[command]] : null;
+// Windows has no ls, and npm there is a .cmd script that Node will only start through cmd.
+const WINDOWS: Record<string, string[]> = {
+  ls: ["cmd", "/d", "/c", "dir"],
+  "npm test": ["cmd", "/d", "/c", "npm", "test"],
+  "npm run lint": ["cmd", "/d", "/c", "npm", "run", "lint"],
+};
+
+export function commandArgs(command: string, platform: NodeJS.Platform = process.platform): string[] | null {
+  if (!COMMANDS[command]) return null;
+  return [...(platform === "win32" && WINDOWS[command] ? WINDOWS[command] : COMMANDS[command])];
 }
 
 export function cliStatus(): { claude: boolean; codex: boolean } {

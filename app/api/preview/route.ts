@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { jsonError } from "@/lib/http";
 import { inside, safeId } from "@/lib/paths";
-import { listProjects, vaultRoot } from "@/lib/vault";
+import { listProjects, projectRoot } from "@/lib/vault";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     }
     const project = listProjects().find((item) => item.id === projectId);
     if (!project) throw new Error("That project is not in the vault.");
-    const absolute = inside(inside(vaultRoot(), project.folder), file);
+    const absolute = inside(projectRoot(project), file);
     if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) {
       throw new Error("That file is not in the project.");
     }
