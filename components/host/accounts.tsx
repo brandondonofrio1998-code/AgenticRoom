@@ -128,7 +128,7 @@ export function SignInControls({
         </form>
       )}
       {account.error && <p className="text-[11px] leading-4 text-destructive">{account.error}</p>}
-      {notice && <p className="text-[11px] leading-4 text-muted-foreground">{notice}</p>}
+      {notice && notice !== account.error && <p className="text-[11px] leading-4 text-muted-foreground">{notice}</p>}
     </div>
   );
 }

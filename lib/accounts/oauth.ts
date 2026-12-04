@@ -112,12 +112,17 @@ export async function verifyIdToken(
 }
 
 export async function postForm(url: string, fields: Record<string, string>): Promise<Record<string, unknown>> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-    body: new URLSearchParams(fields),
-    signal: AbortSignal.timeout(20000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: new URLSearchParams(fields),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new Error(`Could not reach ${new URL(url).host}. Check the internet connection and try again.`);
+  }
   const text = await response.text();
   if (!response.ok) {
     throw new Error(publicFailure(response.status, text));
