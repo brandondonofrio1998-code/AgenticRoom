@@ -1,7 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { PanelLeft, PanelLeftClose, Plus, RefreshCw, Settings, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  FolderPlus,
+  LayoutGrid,
+  MessageSquarePlus,
+  PanelLeft,
+  PanelLeftClose,
+  Plus,
+  RefreshCw,
+  Settings,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +24,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -24,10 +35,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { AccountsSection } from "@/components/host/accounts";
-import { NodeBody } from "@/components/host/nodes";
+import { AccountsSection, StatusDot } from "@/components/host/accounts";
+import { AddProjectDialog } from "@/components/host/add-project";
+import { Desk, type DeskWindow, type WindowLayout } from "@/components/host/desk";
+import { NodeBody, type AccountHooks } from "@/components/host/nodes";
 import { SettingsDialog, UpdateDialog } from "@/components/host/settings-dialog";
 import type { AccountPublic, CanvasNode, HostState, UpdateStatus } from "@/lib/types";
+import { tileRects, type Bounds } from "@/lib/windows";
 
 type Pane =
   | { id: string; kind: "chat"; chatId: string }
@@ -37,6 +51,8 @@ type Pane =
 
 const OPEN_KEY = "host-open-panes";
 const RAIL_KEY = "host-rail-open";
+const LAYOUT_KEY = "host-window-layout";
+const PROJECT_KEY = "host-active-project";
 
 export function Workspace() {
   const [state, setState] = useState<HostState | null>(null);
@@ -49,17 +65,24 @@ export function Workspace() {
   const [narrow, setNarrow] = useState(false);
   const [panes, setPanes] = useState<Pane[]>([]);
   const [panesReady, setPanesReady] = useState(false);
+  const [layout, setLayout] = useState<Record<string, WindowLayout>>({});
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<AccountPublic[]>([]);
+  const [accountsReady, setAccountsReady] = useState(false);
   const [installHint, setInstallHint] = useState(false);
+  const bounds = useRef<Bounds | null>(null);
 
   const loadAccounts = useCallback(async (refresh = false) => {
     const payload = await request<{ accounts: AccountPublic[] }>(`/api/accounts${refresh ? "?refresh=1" : ""}`);
     setAccounts(payload.accounts);
+    setAccountsReady(true);
   }, []);
 
   const load = useCallback(async (canvasId?: string) => {
@@ -74,15 +97,18 @@ export function Workspace() {
     load()
       .catch((err: unknown) => setError(err instanceof Error ? err.message : "AgenticRoom could not open the vault."))
       .finally(() => setLoading(false));
-    loadAccounts().catch(() => undefined);
+    loadAccounts().catch(() => setAccountsReady(true));
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
-    const dismissed = window.localStorage.getItem("host-install-hint");
+    const dismissed = readStore("host-install-hint");
     const installed = window.matchMedia("(display-mode: standalone)").matches;
-    const narrow = window.matchMedia("(max-width: 800px)").matches;
-    if (!dismissed && !installed && narrow) setInstallHint(true);
-    if (window.localStorage.getItem(RAIL_KEY) === "0") setRailOpen(false);
+    const desktop = Boolean((window as { agenticroom?: unknown }).agenticroom);
+    const small = window.matchMedia("(max-width: 800px)").matches;
+    if (!dismissed && !installed && !desktop && small) setInstallHint(true);
+    if (readStore(RAIL_KEY) === "0") setRailOpen(false);
+    setLayout(readLayout());
+    setActiveProjectId(readStore(PROJECT_KEY));
   }, [load, loadAccounts]);
 
   useEffect(() => {
@@ -107,21 +133,13 @@ export function Workspace() {
 
   useEffect(() => {
     if (!state || panesReady) return;
-    const stored = readPanes();
-    if (stored) {
-      setPanes(stored);
-    } else {
-      const chats = state.canvas.nodes
-        .filter((node) => node.kind === "chat" && node.chatId)
-        .sort((a, b) => a.x - b.x);
-      setPanes(chats.map((node) => ({ id: `chat:${node.chatId}`, kind: "chat", chatId: node.chatId! })));
-    }
+    setPanes(readPanes() || []);
     setPanesReady(true);
   }, [state, panesReady]);
 
   useEffect(() => {
     if (!panesReady) return;
-    window.localStorage.setItem(OPEN_KEY, JSON.stringify(panes));
+    writeStore(OPEN_KEY, JSON.stringify(panes));
   }, [panes, panesReady]);
 
   useEffect(() => {
@@ -133,7 +151,7 @@ export function Workspace() {
       if ((event.key === "[" || event.key === "\\") && !typing) {
         setRailOpen((open) => {
           const next = !open;
-          window.localStorage.setItem(RAIL_KEY, next ? "1" : "0");
+          writeStore(RAIL_KEY, next ? "1" : "0");
           return next;
         });
       }
@@ -142,23 +160,59 @@ export function Workspace() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const saveLayout = useCallback((next: Record<string, WindowLayout>) => {
+    setLayout(next);
+    writeStore(LAYOUT_KEY, JSON.stringify(next));
+  }, []);
+
+  const focus = useCallback((id: string) => {
+    setFocusedId(id);
+    setLayout((current) => {
+      const saved = current[id];
+      if (!saved) return current;
+      const top = Object.values(current).reduce((max, item) => Math.max(max, item.z), 0);
+      if (saved.z === top && Object.values(current).filter((item) => item.z === top).length === 1) return current;
+      const next = { ...current, [id]: { ...saved, z: top + 1 } };
+      writeStore(LAYOUT_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const visible = useMemo(() => (state ? panes.filter((pane) => paneExists(state, pane)) : []), [state, panes]);
+
   function reveal(pane: Pane) {
     setPanes((current) => (current.some((item) => item.id === pane.id) ? current : [...current, pane]));
-    window.setTimeout(() => {
-      document.getElementById(`pane-${pane.id}`)?.scrollIntoView({ inline: "nearest", block: "nearest" });
-    }, 40);
+    focus(pane.id);
+    window.setTimeout(() => focus(pane.id), 30);
   }
 
   function closePane(id: string) {
     setPanes((current) => current.filter((pane) => pane.id !== id));
+    if (focusedId === id) setFocusedId(null);
+  }
+
+  function tile() {
+    const area = bounds.current;
+    if (!area || visible.length === 0) return;
+    const rects = tileRects(visible.length, area);
+    const next = { ...layout };
+    visible.forEach((pane, index) => {
+      next[pane.id] = { ...rects[index], z: layout[pane.id]?.z || index + 1 };
+    });
+    saveLayout(next);
   }
 
   function toggleRail(next?: boolean) {
     setRailOpen((open) => {
       const value = next ?? !open;
-      window.localStorage.setItem(RAIL_KEY, value ? "1" : "0");
+      writeStore(RAIL_KEY, value ? "1" : "0");
       return value;
     });
+  }
+
+  function chooseProject(id: string | null) {
+    setActiveProjectId(id);
+    if (id) writeStore(PROJECT_KEY, id);
   }
 
   async function send(chatId: string, prompt: string, seen: string[] = []) {
@@ -184,6 +238,9 @@ export function Workspace() {
         }
       }
     } catch (err) {
+      if (err instanceof RequestError && err.code === "not_signed_in") {
+        await loadAccounts(true).catch(() => undefined);
+      }
       setBanner(err instanceof Error ? err.message : "The agent stopped before editing anything.");
     } finally {
       setBusyChatId(null);
@@ -192,15 +249,13 @@ export function Workspace() {
 
   async function addNode(kind: string, title?: string) {
     if (!state) return;
+    const projectId = state.projects.some((project) => project.id === activeProjectId)
+      ? activeProjectId
+      : state.projects[0]?.id;
     try {
       await request("/api/nodes", {
         method: "POST",
-        body: JSON.stringify({
-          canvasId: state.canvas.id,
-          kind,
-          title,
-          projectId: state.projects[0]?.id,
-        }),
+        body: JSON.stringify({ canvasId: state.canvas.id, kind, title, projectId }),
       });
       const fresh = await load(state.canvas.id);
       if (kind === "chat") {
@@ -217,6 +272,45 @@ export function Workspace() {
       }
     } catch (err) {
       setBanner(err instanceof Error ? err.message : "Could not add that.");
+    }
+  }
+
+  async function addProject(input: { path?: string; name?: string }) {
+    if (!state) return;
+    const result = await request<{ project: { id: string }; state: HostState }>("/api/projects", {
+      method: "POST",
+      body: JSON.stringify({ ...input, canvasId: state.canvas.id }),
+    });
+    setState(result.state);
+    chooseProject(result.project.id);
+    reveal({ id: `project:${result.project.id}`, kind: "project", projectId: result.project.id });
+  }
+
+  async function removeProject(projectId: string) {
+    if (!state) return;
+    try {
+      const next = await request<HostState>("/api/projects", {
+        method: "DELETE",
+        body: JSON.stringify({ projectId, canvasId: state.canvas.id }),
+      });
+      setState(next);
+      closePane(`project:${projectId}`);
+      if (activeProjectId === projectId) chooseProject(null);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not remove that project.");
+    }
+  }
+
+  async function setChatAccount(chatId: string, agent: string) {
+    if (!state) return;
+    try {
+      const next = await request<HostState>("/api/chats", {
+        method: "POST",
+        body: JSON.stringify({ chatId, canvasId: state.canvas.id, agent }),
+      });
+      setState(next);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not change that account.");
     }
   }
 
@@ -272,7 +366,42 @@ export function Workspace() {
     );
   }
 
-  const visible = panes.filter((pane) => paneExists(state, pane));
+  const accountHooks: AccountHooks | undefined = accountsReady
+    ? { accounts, onAccounts: setAccounts, onUseLocal: (chatId) => void setChatAccount(chatId, "") }
+    : undefined;
+  const activeProject = state.projects.find((project) => project.id === activeProjectId) || state.projects[0] || null;
+
+  const windows: DeskWindow[] = visible.map((pane) => ({
+    id: pane.id,
+    title: paneTitle(state, pane),
+    subtitle:
+      pane.kind === "chat" ? (
+        <AccountPicker
+          state={state}
+          chatId={pane.chatId}
+          accounts={accounts}
+          ready={accountsReady}
+          onChange={(agent) => void setChatAccount(pane.chatId, agent)}
+        />
+      ) : (
+        <p className="text-[10px] tracking-widest text-muted-foreground uppercase">{paneKind(state, pane)}</p>
+      ),
+    body: (
+      <PaneBody
+        pane={pane}
+        state={state}
+        previewNonce={previewNonce}
+        busyChatId={busyChatId}
+        onSend={(chatId, prompt) => void send(chatId, prompt)}
+        onTerminal={runTerminal}
+        onPass={(from, to) => void passAlong(from, to)}
+        accountHooks={accountHooks}
+      />
+    ),
+  }));
+
+  const mobileId = visible.some((pane) => pane.id === focusedId) ? focusedId : visible[visible.length - 1]?.id || null;
+  const mobileWindow = windows.find((win) => win.id === mobileId) || null;
 
   const sidebar = (
     <div className="flex h-full flex-col bg-background">
@@ -280,7 +409,7 @@ export function Workspace() {
         <div>
           <p className="font-heading text-2xl tracking-tight text-primary">AgenticRoom</p>
           <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
-            Free. Files stay on this machine. Open as many conversations as you want.
+            Free. Files stay on this machine. Open as many windows as you want.
           </p>
         </div>
         <Button
@@ -296,12 +425,79 @@ export function Workspace() {
       <Separator />
       <ScrollArea className="min-h-0 flex-1">
         <nav className="space-y-4 px-3 py-3">
-          <AccountsSection accounts={accounts} onChange={(next) => setAccounts(next)} />
           <section>
-            <h2 className="px-1 text-[11px] tracking-widest text-primary/80 uppercase">Conversations</h2>
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-[11px] tracking-widest text-primary/80 uppercase">Projects</h2>
+              <Button variant="ghost" size="icon-xs" aria-label="Add a project" onClick={() => {
+                setNavOpen(false);
+                setAddProjectOpen(true);
+              }}>
+                <FolderPlus />
+              </Button>
+            </div>
+            <ul className="mt-1">
+              {state.projects.map((project) => {
+                const open = visible.some((pane) => pane.kind === "project" && pane.projectId === project.id);
+                const active = activeProject?.id === project.id;
+                return (
+                  <li key={project.id} className="group flex items-stretch">
+                    <button
+                      type="button"
+                      className={`min-w-0 flex-1 border-l-2 px-2 py-1.5 text-left ${
+                        open || active ? "border-primary bg-primary/10 text-primary" : "border-transparent hover:bg-muted"
+                      }`}
+                      onClick={() => {
+                        chooseProject(project.id);
+                        reveal({ id: `project:${project.id}`, kind: "project", projectId: project.id });
+                        setNavOpen(false);
+                      }}
+                    >
+                      <span className="block truncate text-sm">{project.name}</span>
+                      <span className="block truncate text-[11px] text-muted-foreground">{project.path || "Inside the vault"}</span>
+                    </button>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="self-center opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
+                      aria-label={`Remove ${project.name} from the list`}
+                      title={project.path ? "Remove from the list. The folder stays on your computer." : "Remove this project and its vault folder."}
+                      onClick={() => void removeProject(project.id)}
+                    >
+                      <X />
+                    </Button>
+                  </li>
+                );
+              })}
+              {state.projects.length === 0 && (
+                <li>
+                  <button
+                    type="button"
+                    className="w-full px-2 py-1.5 text-left text-sm text-muted-foreground hover:text-primary"
+                    onClick={() => {
+                      setNavOpen(false);
+                      setAddProjectOpen(true);
+                    }}
+                  >
+                    + Add a project folder
+                  </button>
+                </li>
+              )}
+            </ul>
+          </section>
+          <section>
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-[11px] tracking-widest text-primary/80 uppercase">Conversations</h2>
+              <Button variant="ghost" size="icon-xs" aria-label="New conversation" onClick={() => {
+                setNavOpen(false);
+                void addNode("chat");
+              }}>
+                <MessageSquarePlus />
+              </Button>
+            </div>
             <ul className="mt-1">
               {state.chats.map((chat) => {
                 const open = visible.some((pane) => pane.kind === "chat" && pane.chatId === chat.id);
+                const account = chat.agent ? accounts.find((item) => item.id === chat.agent) : null;
                 return (
                   <li key={chat.id}>
                     <button
@@ -310,19 +506,14 @@ export function Workspace() {
                         open ? "border-primary bg-primary/10 text-primary" : "border-transparent hover:bg-muted"
                       }`}
                       onClick={() => {
-                        const pane: Pane = { id: `chat:${chat.id}`, kind: "chat", chatId: chat.id };
-                        if (open) {
-                          document.getElementById(`pane-${pane.id}`)?.scrollIntoView({ inline: "nearest" });
-                        } else {
-                          reveal(pane);
-                        }
+                        reveal({ id: `chat:${chat.id}`, kind: "chat", chatId: chat.id });
                         setNavOpen(false);
                       }}
                     >
-                      <span className="block text-sm">{chat.title}</span>
-                      {chatHint(chat.id) && (
-                        <span className="block truncate text-[11px] text-muted-foreground">{chatHint(chat.id)}</span>
-                      )}
+                      <span className="block truncate text-sm">{chat.title}</span>
+                      <span className="block truncate text-[11px] text-muted-foreground">
+                        {account ? `${account.name}${account.signedIn ? "" : " · not signed in"}` : "Local worker"}
+                      </span>
                     </button>
                   </li>
                 );
@@ -330,51 +521,28 @@ export function Workspace() {
               {state.chats.length === 0 && <li className="px-2 text-sm text-muted-foreground">No conversations yet.</li>}
             </ul>
           </section>
-          <section>
-            <h2 className="px-1 text-[11px] tracking-widest text-primary/80 uppercase">Projects</h2>
-            <ul className="mt-1">
-              {state.projects.map((project) => {
-                const open = visible.some((pane) => pane.kind === "project" && pane.projectId === project.id);
-                return (
-                  <li key={project.id}>
+          <AccountsSection accounts={accounts} onChange={(next) => setAccounts(next)} />
+          {state.notes.length > 0 && (
+            <section>
+              <h2 className="px-1 text-[11px] tracking-widest text-muted-foreground uppercase">Notes</h2>
+              <ul className="mt-1">
+                {state.notes.map((note) => (
+                  <li key={note.path}>
                     <button
                       type="button"
-                      className={`w-full border-l-2 px-2 py-1.5 text-left ${
-                        open ? "border-primary bg-primary/10 text-primary" : "border-transparent hover:bg-muted"
-                      }`}
+                      className="w-full truncate px-2 py-1.5 text-left text-sm hover:bg-muted"
                       onClick={() => {
-                        reveal({ id: `project:${project.id}`, kind: "project", projectId: project.id });
+                        reveal({ id: `note:${note.path}`, kind: "note", notePath: note.path });
                         setNavOpen(false);
                       }}
                     >
-                      <span className="block text-sm">{project.name}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">{project.summary}</span>
+                      {note.title}
                     </button>
                   </li>
-                );
-              })}
-            </ul>
-          </section>
-          <section>
-            <h2 className="px-1 text-[11px] tracking-widest text-muted-foreground uppercase">Notes</h2>
-            <ul className="mt-1">
-              {state.notes.map((note) => (
-                <li key={note.path}>
-                  <button
-                    type="button"
-                    className="w-full px-2 py-1.5 text-left text-sm hover:bg-muted"
-                    onClick={() => {
-                      reveal({ id: `note:${note.path}`, kind: "note", notePath: note.path });
-                      setNavOpen(false);
-                    }}
-                  >
-                    {note.title}
-                  </button>
-                </li>
-              ))}
-              {state.notes.length === 0 && <li className="px-2 text-sm text-muted-foreground">No notes yet.</li>}
-            </ul>
-          </section>
+                ))}
+              </ul>
+            </section>
+          )}
           {state.canvases.length > 1 && (
             <section>
               <h2 className="px-1 text-[11px] tracking-widest text-muted-foreground uppercase">Canvases</h2>
@@ -405,6 +573,31 @@ export function Workspace() {
     </div>
   );
 
+  const emptyStart = (
+    <div className="grid h-full place-items-center px-6 py-10 text-center">
+      <div className="w-full max-w-md space-y-5 border border-border bg-card/80 p-6 shadow-[0_12px_32px_rgb(0_0_0/0.35)]">
+        <div className="space-y-2">
+          <p className="font-heading text-3xl text-primary">
+            {state.projects.length === 0 ? "Start with a project" : "Open a window"}
+          </p>
+          <p className="text-[13px] leading-5 text-muted-foreground">
+            {state.projects.length === 0
+              ? "Point AgenticRoom at a folder you code in, then open a conversation with the agent you want."
+              : `Conversations work in ${activeProject?.name || "your project"}. Open one, or pick one from the list.`}
+          </p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
+          <Button size="lg" variant={state.projects.length === 0 ? "default" : "outline"} onClick={() => setAddProjectOpen(true)}>
+            <FolderPlus /> Add a project
+          </Button>
+          <Button size="lg" variant={state.projects.length === 0 ? "outline" : "default"} onClick={() => void addNode("chat")}>
+            <MessageSquarePlus /> New conversation
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
       <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -420,12 +613,19 @@ export function Workspace() {
           <PanelLeft />
         </Button>
         <div className="min-w-0">
-          <h1 className="font-heading text-xl leading-none text-primary">{state.canvas.name}</h1>
+          <h1 className="font-heading text-xl leading-none text-primary">{activeProject?.name || state.canvas.name}</h1>
           <p className="hidden max-w-xl truncate text-[12px] text-muted-foreground sm:block">
-            Conversations sit side by side. The list on the left folds away.
+            {narrow
+              ? "One window at a time. Switch from the tabs or the list."
+              : "Drag a title bar to move a window, pull its corner to resize. Edges snap together."}
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {!narrow && visible.length > 1 && (
+            <Button variant="outline" onClick={tile} aria-label="Tile windows" title="Arrange every window in a grid">
+              <LayoutGrid /> <span className="hidden lg:inline">Tile</span>
+            </Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline">
@@ -433,17 +633,19 @@ export function Workspace() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => void addNode("chat", "Agent")}>Conversation</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void addNode("chat")}>Conversation</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setAddProjectOpen(true)}>Project…</DropdownMenuItem>
+              <DropdownMenuSeparator />
               {state.settings.plugins.notes && (
                 <DropdownMenuItem onSelect={() => void addNode("note", "Note")}>Note</DropdownMenuItem>
               )}
               {state.settings.plugins.cards && (
                 <DropdownMenuItem onSelect={() => void addNode("card", "Project pulse")}>Card</DropdownMenuItem>
               )}
-              {state.settings.plugins.terminal && (
+              {state.settings.plugins.terminal && state.projects.length > 0 && (
                 <DropdownMenuItem onSelect={() => void addNode("terminal")}>Terminal</DropdownMenuItem>
               )}
-              {state.settings.plugins.web && (
+              {state.settings.plugins.web && state.projects.length > 0 && (
                 <DropdownMenuItem onSelect={() => void addNode("web")}>Web page</DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -458,9 +660,12 @@ export function Workspace() {
         </div>
       </header>
       {banner && (
-        <p className="border-b bg-muted px-4 py-2 text-[13px]" role="status">
-          {banner}
-        </p>
+        <div className="flex items-center gap-2 border-b bg-muted px-4 py-2 text-[13px]" role="status">
+          <p className="min-w-0 flex-1">{banner}</p>
+          <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => setBanner(null)}>
+            <X />
+          </Button>
+        </div>
       )}
       {installHint && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-primary/10 px-4 py-2 text-[13px]">
@@ -469,7 +674,7 @@ export function Workspace() {
             size="sm"
             variant="outline"
             onClick={() => {
-              window.localStorage.setItem("host-install-hint", "1");
+              writeStore("host-install-hint", "1");
               setInstallHint(false);
             }}
           >
@@ -479,73 +684,58 @@ export function Workspace() {
       )}
       <div className="flex min-h-0 flex-1">
         <aside className={`${railOpen ? "hidden md:flex" : "hidden"} w-72 shrink-0 flex-col border-r`}>{sidebar}</aside>
-        <div className="stage-grid flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory overflow-x-auto">
-          {panesReady && visible.length === 0 && (
-            <div className="grid flex-1 place-items-center px-6 text-center">
-              <div className="max-w-sm space-y-2">
-                <p className="font-heading text-2xl text-primary">No conversations open</p>
-                <p className="text-sm text-muted-foreground">
-                  Pick one from the list. Each one you open sits next to the others.
-                </p>
+        {narrow ? (
+          <div className="stage-grid flex min-h-0 min-w-0 flex-1 flex-col">
+            {visible.length > 0 && (
+              <div role="tablist" aria-label="Open windows" className="flex shrink-0 gap-1 overflow-x-auto border-b bg-background px-2 py-1">
+                {windows.map((win) => (
+                  <button
+                    key={win.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={win.id === mobileId}
+                    className={`shrink-0 border px-2 py-1 text-[12px] ${
+                      win.id === mobileId ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground"
+                    }`}
+                    onClick={() => setFocusedId(win.id)}
+                  >
+                    {win.title}
+                  </button>
+                ))}
               </div>
-            </div>
-          )}
-          {visible.map((pane) => (
-            <section
-              key={pane.id}
-              id={`pane-${pane.id}`}
-              className="flex h-full min-w-[min(100%,360px)] flex-1 shrink-0 snap-start flex-col border-r border-border bg-card/90"
-            >
-              <header className="flex items-center gap-2 border-b px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-heading text-lg text-primary">{paneTitle(state, pane)}</p>
-                  {pane.kind === "chat" ? (
-                    <select
-                      aria-label={`Account for ${paneTitle(state, pane)}`}
-                      className="max-w-full bg-transparent text-[11px] text-muted-foreground"
-                      value={state.chats.find((chat) => chat.id === pane.chatId)?.agent || ""}
-                      onChange={(event) => {
-                        void request<HostState>("/api/chats", {
-                          method: "POST",
-                          body: JSON.stringify({
-                            chatId: pane.chatId,
-                            canvasId: state.canvas.id,
-                            agent: event.target.value,
-                          }),
-                        }).then(setState).catch((err: unknown) => {
-                          setBanner(err instanceof Error ? err.message : "Could not change that account.");
-                        });
-                      }}
-                    >
-                      <option value="">Local worker</option>
-                      {accounts.filter((account) => account.id !== "cursor").map((account) => (
-                        <option key={account.id} value={account.id}>
-                          {account.name}{account.signedIn ? "" : " · sign in"}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <p className="text-[10px] tracking-widest text-muted-foreground uppercase">{pane.kind}</p>
-                  )}
-                </div>
-                <Button variant="ghost" size="icon-xs" aria-label={`Close ${paneTitle(state, pane)}`} onClick={() => closePane(pane.id)}>
-                  <X />
-                </Button>
-              </header>
-              <div className="min-h-0 flex-1">
-                <PaneBody
-                  pane={pane}
-                  state={state}
-                  previewNonce={previewNonce}
-                  busyChatId={busyChatId}
-                  onSend={(chatId, prompt) => void send(chatId, prompt)}
-                  onTerminal={runTerminal}
-                  onPass={(from, to) => void passAlong(from, to)}
-                />
-              </div>
-            </section>
-          ))}
-        </div>
+            )}
+            {mobileWindow ? (
+              <section id={`pane-${mobileWindow.id}`} aria-label={mobileWindow.title} className="flex min-h-0 flex-1 flex-col bg-card">
+                <header className="flex items-center gap-2 border-b bg-primary/10 px-3 py-1.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-heading text-lg leading-tight text-primary">{mobileWindow.title}</p>
+                    {mobileWindow.subtitle}
+                  </div>
+                  <Button variant="ghost" size="icon-xs" aria-label={`Close ${mobileWindow.title}`} onClick={() => closePane(mobileWindow.id)}>
+                    <X />
+                  </Button>
+                </header>
+                <div className="min-h-0 flex-1">{mobileWindow.body}</div>
+              </section>
+            ) : (
+              panesReady && emptyStart
+            )}
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="stage-grid min-h-0 min-w-0 flex-1">{panesReady && emptyStart}</div>
+        ) : (
+          <Desk
+            windows={windows}
+            layout={layout}
+            focusedId={focusedId}
+            onLayout={saveLayout}
+            onFocus={focus}
+            onClose={closePane}
+            onBounds={(next) => {
+              bounds.current = next;
+            }}
+          />
+        )}
       </div>
       <Sheet open={navOpen} onOpenChange={setNavOpen}>
         <SheetContent side="left" className="w-80 p-0">
@@ -555,6 +745,7 @@ export function Workspace() {
           {sidebar}
         </SheetContent>
       </Sheet>
+      <AddProjectDialog open={addProjectOpen} onOpenChange={setAddProjectOpen} onAdd={addProject} />
       {settingsOpen && (
         <SettingsDialog
           open
@@ -571,7 +762,8 @@ export function Workspace() {
             const next = await request<HostState>("/api/vault/reset", { method: "POST" });
             setState(next);
             setPanes([]);
-            setPanesReady(false);
+            saveLayout({});
+            chooseProject(null);
           }}
         />
       )}
@@ -586,16 +778,61 @@ export function Workspace() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Shortcuts</DialogTitle>
-            <DialogDescription>Open a conversation from the list. It sits beside the ones already open.</DialogDescription>
+            <DialogDescription>Every conversation, project, note, and card opens as its own window.</DialogDescription>
           </DialogHeader>
           <ul className="space-y-1 text-sm">
-            <li>[ folds the list.</li>
-            <li>? opens this list.</li>
-            <li>Closing a column keeps the conversation in the vault.</li>
+            <li>Drag a title bar to move a window. Edges snap to the workspace and to other windows.</li>
+            <li>Hold Alt while dragging to place a window freely.</li>
+            <li>Pull the corner grip, or the right or bottom edge, to resize.</li>
+            <li>Double-click a title bar to fill the workspace, and again to restore.</li>
+            <li>Tile arranges every open window in a grid.</li>
+            <li>[ folds the list. ? opens this list.</li>
+            <li>Closing a window keeps the conversation in the vault.</li>
           </ul>
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function AccountPicker({
+  state,
+  chatId,
+  accounts,
+  ready,
+  onChange,
+}: {
+  state: HostState;
+  chatId: string;
+  accounts: AccountPublic[];
+  ready: boolean;
+  onChange: (agent: string) => void;
+}) {
+  const chat = state.chats.find((item) => item.id === chatId);
+  const current = chat?.agent ? accounts.find((account) => account.id === chat.agent) : null;
+  const signedIn = chat?.agent ? Boolean(current?.signedIn) : true;
+  return (
+    <label className="mt-0.5 inline-flex max-w-full items-center gap-1.5 border border-border bg-background/60 px-1.5 py-0.5 text-[11px]">
+      <StatusDot on={signedIn && ready} />
+      <span className="shrink-0 text-muted-foreground">Sends to</span>
+      <select
+        aria-label={`Account for ${chat?.title || "this conversation"}`}
+        className={`min-w-0 max-w-full bg-transparent ${signedIn ? "text-foreground" : "text-destructive"}`}
+        value={chat?.agent || ""}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">Local worker</option>
+        {accounts.filter((account) => account.id !== "cursor").map((account) => (
+          <option key={account.id} value={account.id}>
+            {account.name}
+            {account.signedIn ? "" : " (not signed in)"}
+          </option>
+        ))}
+        {chat?.agent && !accounts.some((account) => account.id === chat.agent) && (
+          <option value={chat.agent}>{chat.agent}</option>
+        )}
+      </select>
+    </label>
   );
 }
 
@@ -607,6 +844,7 @@ function PaneBody({
   onSend,
   onTerminal,
   onPass,
+  accountHooks,
 }: {
   pane: Pane;
   state: HostState;
@@ -615,6 +853,7 @@ function PaneBody({
   onSend: (chatId: string, prompt: string) => void;
   onTerminal: (projectId: string, command: string) => Promise<string>;
   onPass: (fromId: string, toId: string) => void;
+  accountHooks?: AccountHooks;
 }) {
   if (pane.kind === "chat") {
     const node = chatNode(state, pane.chatId);
@@ -627,6 +866,7 @@ function PaneBody({
         onSend={onSend}
         onTerminal={onTerminal}
         onPass={onPass}
+        accountHooks={accountHooks}
       />
     );
   }
@@ -665,8 +905,10 @@ function PaneBody({
   if (!project) return <p className="p-3 text-sm text-muted-foreground">This project is not in the vault.</p>;
   return (
     <div className="flex h-full flex-col">
-      <div className="space-y-2 border-b p-3">
-        <p className="text-[13px] leading-5 text-muted-foreground">{project.summary}</p>
+      <div className={`space-y-2 overflow-auto p-3 ${preview ? "max-h-[45%] border-b" : "min-h-0 flex-1"}`}>
+        <p className="font-mono text-[12px] leading-5 break-all text-muted-foreground">
+          {project.path || "Inside the vault"}
+        </p>
         <ul className="space-y-1 font-mono text-[12px]">
           {files.map((file) => (
             <li key={file.path} className="truncate">
@@ -674,6 +916,7 @@ function PaneBody({
             </li>
           ))}
           {files.length === 0 && <li className="text-muted-foreground">No files yet.</li>}
+          {files.length >= 400 && <li className="text-muted-foreground">Showing the first 400 files.</li>}
         </ul>
       </div>
       {preview && (
@@ -723,18 +966,18 @@ function noteNode(state: HostState, notePath: string): CanvasNode {
   };
 }
 
-function chatHint(id: string): string {
-  if (id === "pricing") return "Sample column for Claude.";
-  if (id === "changelog") return "Sample column for ChatGPT.";
-  if (id === "desk") return "Sample column for Gemini.";
-  return "";
-}
-
 function paneTitle(state: HostState, pane: Pane): string {
   if (pane.kind === "chat") return state.chats.find((chat) => chat.id === pane.chatId)?.title || "Conversation";
   if (pane.kind === "project") return state.projects.find((project) => project.id === pane.projectId)?.name || "Project";
   if (pane.kind === "node") return state.canvas.nodes.find((node) => node.id === pane.nodeId)?.title || "Card";
   return state.notes.find((note) => note.path === pane.notePath)?.title || "Note";
+}
+
+function paneKind(state: HostState, pane: Pane): string {
+  if (pane.kind === "project") return "Project";
+  if (pane.kind === "note") return "Note";
+  if (pane.kind === "node") return state.canvas.nodes.find((node) => node.id === pane.nodeId)?.kind || "Card";
+  return "Conversation";
 }
 
 function paneExists(state: HostState, pane: Pane): boolean {
@@ -744,9 +987,42 @@ function paneExists(state: HostState, pane: Pane): boolean {
   return state.notes.some((note) => note.path === pane.notePath);
 }
 
+function readStore(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStore(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Private windows can refuse storage; the layout simply is not remembered.
+  }
+}
+
+function readLayout(): Record<string, WindowLayout> {
+  try {
+    const parsed = JSON.parse(readStore(LAYOUT_KEY) || "{}") as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, WindowLayout> = {};
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const item = value as Partial<WindowLayout>;
+      if ([item.x, item.y, item.w, item.h, item.z].every((n) => typeof n === "number" && Number.isFinite(n))) {
+        out[id] = { x: item.x!, y: item.y!, w: item.w!, h: item.h!, z: item.z!, restore: item.restore };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function readPanes(): Pane[] | null {
   try {
-    const raw = window.localStorage.getItem(OPEN_KEY);
+    const raw = readStore(OPEN_KEY);
     if (raw == null) return null;
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return null;
@@ -775,7 +1051,13 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.headers || {}),
     },
   });
-  const body = (await response.json()) as T & { error?: string };
-  if (!response.ok) throw new Error(body.error || "Request failed.");
+  const body = (await response.json().catch(() => ({}))) as T & { error?: string; code?: string };
+  if (!response.ok) throw new RequestError(body.error || "Request failed.", body.code);
   return body;
+}
+
+class RequestError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
 }

@@ -1,11 +1,13 @@
-import { app, BrowserWindow, dialog, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { installFixedVersion, startUpdates } from "./updates.mjs";
 
+const here = path.dirname(fileURLToPath(import.meta.url));
 const devUrl = process.env.HOST_URL || "";
 let serverProcess = null;
 let serverUrl = devUrl || "http://127.0.0.1:3847";
@@ -84,6 +86,12 @@ function createWindow() {
     title: "AgenticRoom",
     backgroundColor: "#07140f",
     autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(here, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url);
@@ -92,6 +100,20 @@ function createWindow() {
   window.loadURL(serverUrl);
   return window;
 }
+
+// The page asks for a folder; only a page served by this app's own server may ask.
+ipcMain.handle("agenticroom:choose-folder", async (event) => {
+  const sender = event.senderFrame?.url || "";
+  if (!sender.startsWith(serverUrl)) return null;
+  const owner = BrowserWindow.fromWebContents(event.sender) || undefined;
+  const result = await dialog.showOpenDialog(owner, {
+    title: "Choose a project folder",
+    buttonLabel: "Use this folder",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  return result.filePaths[0];
+});
 
 function desktopLog(line) {
   try {

@@ -17,6 +17,8 @@ export type Plan = {
   card?: { file: string; title: string; html: string };
   newAgent?: { title: string };
   terminal?: string;
+  /** True when the local worker had nothing to do, so a signed-in model's answer can stand alone. */
+  idle?: boolean;
 };
 
 const SLOTS: { key: string; label: string; aliases: string[] }[] = [
@@ -81,7 +83,7 @@ export function planTurn(input: {
   }
 
   const asksToChange = /\b(change|set|make|add|swap|update|write|replace)\b/i.test(prompt);
-  if (!asksToChange && /^(what|where|who|why|how|summarize|explain|show)\b/i.test(prompt)) {
+  if (!asksToChange && input.html && /^(what|where|who|why|how|summarize|explain|show)\b/i.test(prompt)) {
     const hero = slots["hero-title"] || "an empty headline";
     const price = slots["pro-price"] || "an unset price";
     return {
@@ -174,11 +176,10 @@ export function planTurn(input: {
     };
   }
 
-  return aware(
-    input.projectName,
-    slots,
-    `I can change the ${input.projectName} page, make a card, write a note, or start another agent.`,
-  );
+  const can = input.html
+    ? `I can change the ${input.projectName} page, make a card, write a note, or start another agent.`
+    : "The local worker can write a note, make a card, start another agent, or run ls, git status, or npm test in the project. Pick a signed-in account in this window's header for a model to answer.";
+  return aware(input.projectName, slots, can);
 }
 
 function cardPlan(prompt: string, slots: Record<string, string>): Plan {
@@ -215,6 +216,7 @@ function aware(projectName: string, slots: Record<string, string>, lead: string)
     steps: [{ label: `Look at ${projectName}`, detail: "No file edit" }],
     reply: `${lead}${extra}`,
     writes: [],
+    idle: true,
   };
 }
 

@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { isAgent } from "@/lib/accounts/secrets";
 import { jsonError } from "@/lib/http";
 import type { CanvasNode, ChatDoc } from "@/lib/types";
 import { pulseCard } from "@/lib/agent/templates";
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
     const kind = String(body.kind || "chat");
     const projects = listProjects();
     const project = projects.find((item) => item.id === body.projectId) || projects[0];
-    if (!project && kind !== "note") throw new Error("Add a project before placing that.");
+    if (!project && (kind === "terminal" || kind === "web")) throw new Error("Add a project before placing that.");
 
     if (kind === "edge") {
       const canvas = addEdge(canvasId, String(body.from || ""), String(body.to || ""));
@@ -32,13 +33,14 @@ export async function POST(request: Request) {
     const id = randomUUID().slice(0, 8);
     let node: CanvasNode;
     if (kind === "chat") {
-      const title = String(body.title || "Agent").slice(0, 48);
+      const title = String(body.title || "Conversation").slice(0, 48);
       const chat: ChatDoc = {
         id: `chat${id}`,
         title,
         projectId: project?.id || null,
         status: "idle",
         messages: [],
+        ...(isAgent(body.agent) && body.agent !== "cursor" ? { agent: body.agent } : {}),
       };
       writeChat(chat);
       node = base(kind, title, {
@@ -55,7 +57,7 @@ export async function POST(request: Request) {
     } else if (kind === "card") {
       const title = String(body.title || "Project pulse").slice(0, 48);
       const cardPath = `cards/pulse-${id}.html`;
-      writeText(cardPath, pulseCard(title, ["Ask Gemini to fill this in from the project."]));
+      writeText(cardPath, pulseCard(title, ["Ask an agent to fill this in from the project."]));
       node = base(kind, title, { cardPath, w: 320, h: 240 });
     } else if (kind === "terminal") {
       node = base(kind, "Terminal", { projectId: project?.id, w: 320, h: 260 });

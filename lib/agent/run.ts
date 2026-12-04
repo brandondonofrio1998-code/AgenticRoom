@@ -1,4 +1,6 @@
-import { replyWithAccount } from "@/lib/accounts/connect";
+import fs from "fs";
+import path from "path";
+import { accountName, isConnected, replyWithAccount } from "@/lib/accounts/connect";
 import { planTurn } from "@/lib/agent/plan";
 import { allowedModelUrl } from "@/lib/providers";
 import { inside } from "@/lib/paths";
@@ -7,13 +9,16 @@ import type { CanvasDoc, CanvasNode, ChatDoc, Settings } from "@/lib/types";
 import {
   listProjects,
   placeNode,
+  projectRoot,
   readChat,
-  readText,
   uniqueRelative,
   vaultRoot,
   writeChat,
   writeText,
 } from "@/lib/vault";
+
+/** Thrown when a window's account is not signed in, so nothing runs in its place. */
+export class NotSignedInError extends Error {}
 
 export async function runAgent(input: {
   chatId: string;
@@ -22,13 +27,19 @@ export async function runAgent(input: {
   settings: Settings;
 }): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
   const chat = readChat(input.chatId);
+  if (chat.agent && !isConnected(chat.agent)) {
+    throw new NotSignedInError(
+      `${accountName(chat.agent)} is not signed in. Sign in from this window, or switch it to the local worker.`,
+    );
+  }
   const projects = listProjects();
   const project = projects.find((item) => item.id === chat.projectId) || projects[0] || null;
-  const htmlRelativePath = project ? `${project.folder}/site/index.html` : null;
+  const folder = project ? projectRoot(project) : null;
+  const htmlRelativePath = folder ? "site/index.html" : null;
   let html: string | null = null;
-  if (htmlRelativePath) {
+  if (folder && htmlRelativePath) {
     try {
-      html = readText(htmlRelativePath);
+      html = fs.readFileSync(inside(folder, htmlRelativePath), "utf8");
     } catch {
       html = null;
     }
@@ -42,10 +53,11 @@ export async function runAgent(input: {
   });
 
   const changed: string[] = [];
-  const root = vaultRoot();
   for (const write of plan.writes) {
-    inside(root, write.relativePath);
-    writeText(write.relativePath, write.contents);
+    if (!folder) break;
+    const target = inside(folder, write.relativePath);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, write.contents);
     changed.push(write.relativePath);
   }
 
@@ -109,13 +121,13 @@ export async function runAgent(input: {
 
   let reply = plan.reply;
   const steps = [...plan.steps];
-  if (plan.terminal && project) {
-    const result = await runAllowed(plan.terminal, inside(root, project.folder));
+  if (plan.terminal && folder) {
+    const result = await runAllowed(plan.terminal, folder);
     reply = result.output;
     steps.push({ label: result.ok ? "Finished" : "Could not finish", detail: plan.terminal });
   }
 
-  reply = await maybeAskProvider(chat, input.settings, input.prompt, reply, steps, project?.folder);
+  reply = await maybeAskProvider(chat, input.settings, input.prompt, reply, steps, folder, Boolean(plan.idle));
 
   const next: ChatDoc = {
     ...readChat(input.chatId),
@@ -135,6 +147,7 @@ export async function runAgent(input: {
         text: reply,
         at: new Date().toISOString(),
         steps,
+        by: answeredBy(chat, steps),
       },
     ],
   };
@@ -152,31 +165,29 @@ async function maybeAskProvider(
   prompt: string,
   localReply: string,
   steps: { label: string; detail: string }[],
-  projectFolder: string | undefined,
+  projectFolder: string | null,
+  idle: boolean,
 ): Promise<string> {
   if (chat.agent && chat.agent !== "cursor") {
-    const cwd = projectFolder ? inside(vaultRoot(), projectFolder) : vaultRoot();
+    const name = accountName(chat.agent);
+    const cwd = projectFolder || vaultRoot();
+    const context = idle ? "" : localReply;
     try {
-      const spoken = await replyWithAccount(chat.agent, prompt, localReply, cwd);
+      const spoken = await replyWithAccount(chat.agent, prompt, context, cwd);
       if (!spoken.connected) {
-        steps.push({
-          label: `${chat.title} is not signed in`,
-          detail: "Connect it under Accounts. The local worker still answered.",
-        });
-        return localReply;
+        throw new NotSignedInError(`${name} is not signed in. Sign in from this window, or switch it to the local worker.`);
       }
       if (!spoken.text) {
-        steps.push({ label: `${chat.title} did not answer`, detail: "Kept the local worker's edit" });
-        return localReply;
+        steps.push({ label: `${name} did not answer`, detail: idle ? "Nothing was changed" : "Kept the local worker's edit" });
+        return idle ? `${name} did not answer. Try again, or check the account in the list.` : localReply;
       }
-      steps.push({ label: `Asked ${chat.title}`, detail: "Signed-in account" });
-      return `${localReply}\n\n${spoken.text}`;
+      steps.push({ label: `Asked ${name}`, detail: "Signed-in account" });
+      return idle ? spoken.text : `${localReply}\n\n${spoken.text}`;
     } catch (error) {
-      steps.push({
-        label: `${chat.title} did not answer`,
-        detail: error instanceof Error ? error.message : "Kept the local worker's edit",
-      });
-      return localReply;
+      if (error instanceof NotSignedInError) throw error;
+      const reason = error instanceof Error ? error.message : "No answer came back.";
+      steps.push({ label: `${name} did not answer`, detail: reason });
+      return idle ? `${name} did not answer: ${reason}` : localReply;
     }
   }
 
@@ -198,7 +209,7 @@ async function maybeAskProvider(
     return localReply;
   }
   const args = binary === "claude" ? ["-p", prompt] : ["exec", prompt];
-  const result = await runProcess(binary, args, inside(vaultRoot(), projectFolder), 60000);
+  const result = await runProcess(binary, args, projectFolder, 60000);
   steps.push({ label: `Ran ${binary}`, detail: result.ok ? "Returned text" : "Exited with an error" });
   return result.ok ? `${localReply}\n\n${result.output}` : `${localReply}\n\n${binary} said: ${result.output}`;
 }
@@ -243,6 +254,12 @@ async function compatibleReply(
   } catch {
     return null;
   }
+}
+
+function answeredBy(chat: ChatDoc, steps: { label: string }[]): string {
+  if (!chat.agent || chat.agent === "cursor") return "Local worker";
+  const name = accountName(chat.agent);
+  return steps.some((step) => step.label === `Asked ${name}`) ? name : "Local worker";
 }
 
 function nodeId(prefix: string): string {

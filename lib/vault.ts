@@ -3,7 +3,6 @@ import path from "path";
 import { inside, safeId } from "@/lib/paths";
 import { compareSemver } from "@/lib/semver";
 import type {
-  AgentId,
   CanvasDoc,
   CanvasNode,
   ChatDoc,
@@ -39,20 +38,30 @@ export function seedRoot(): string {
   return path.join(process.cwd(), "seed", "vault");
 }
 
+const MAIN_CANVASES = ["workspace", "studio"];
+
 export function ensureVault(): string {
   const dest = vaultRoot();
   if (!fs.existsSync(path.join(dest, "settings.json"))) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.cpSync(seedRoot(), dest, { recursive: true });
   }
-  migrateSampleAgents(dest);
+  removeSampleContent(dest);
   return dest;
 }
 
+/**
+ * Empties the vault back to the starting seed. Sign-ins in accounts.json are kept, and
+ * project folders that live elsewhere on this computer are never touched.
+ */
 export function resetVault(): string {
   const dest = vaultRoot();
+  const accountsFile = path.join(dest, "accounts.json");
+  const accounts = fs.existsSync(accountsFile) ? fs.readFileSync(accountsFile) : null;
   fs.rmSync(dest, { recursive: true, force: true });
-  return ensureVault();
+  ensureVault();
+  if (accounts) fs.writeFileSync(accountsFile, accounts, { mode: 0o600 });
+  return dest;
 }
 
 export function readJson<T>(relativePath: string): T {
@@ -122,7 +131,7 @@ export function listCanvases(): { id: string; name: string }[] {
       const doc = readJson<CanvasDoc>(`canvases/${name}`);
       return { id: doc.id, name: doc.name };
     })
-    .sort((a, b) => Number(b.id === "studio") - Number(a.id === "studio") || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(isMain(b.id)) - Number(isMain(a.id)) || a.name.localeCompare(b.name));
 }
 
 export function readCanvas(id: string): CanvasDoc {
@@ -193,18 +202,77 @@ export function listProjects(): ProjectDoc[] {
   return projects;
 }
 
+/** Absolute folder that holds a project's files: a folder on this computer, or one inside the vault. */
+export function projectRoot(project: ProjectDoc): string {
+  if (project.path) return path.resolve(project.path);
+  return inside(ensureVault(), project.folder);
+}
+
+const SKIPPED_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", "out", "target", "__pycache__", ".venv", "venv"]);
+const MAX_LISTED_FILES = 400;
+
 export function projectFiles(project: ProjectDoc): ProjectFile[] {
-  const folder = inside(ensureVault(), project.folder);
+  const folder = projectRoot(project);
   const files: ProjectFile[] = [];
+  if (!fs.existsSync(folder)) return files;
   walk(folder, folder, (relative) => {
-    if (relative === "project.json") return;
-    files.push({
-      projectId: project.id,
-      path: `${project.folder}/${relative}`.replace(/\\/g, "/"),
-      name: relative,
-    });
-  });
-  return files;
+    if (!project.path && relative === "project.json") return;
+    files.push({ projectId: project.id, path: relative, name: relative });
+  }, { depth: 0, max: MAX_LISTED_FILES, count: { value: 0 } });
+  return files.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Registers a folder on this computer as a project, or makes a new empty project inside the vault. */
+export function addProject(input: { path?: string; name?: string }): ProjectDoc {
+  const vault = ensureVault();
+  const wanted = (input.path || "").trim();
+  let absolute: string | undefined;
+  if (wanted) {
+    if (wanted.includes("\0") || !path.isAbsolute(wanted)) {
+      throw new Error("Use the folder's full path, such as C:\\Users\\you\\code\\my-app or /Users/you/code/my-app.");
+    }
+    absolute = path.resolve(wanted);
+    if (absolute === path.parse(absolute).root) throw new Error("Pick a project folder, not the whole drive.");
+    if (!fs.existsSync(absolute) || !fs.statSync(absolute).isDirectory()) {
+      throw new Error("That folder does not exist on this computer.");
+    }
+    const existing = listProjects().find((item) => item.path && path.resolve(item.path) === absolute);
+    if (existing) return existing;
+  }
+  const name = ((input.name || "").trim() || (absolute ? path.basename(absolute) : "") || "New project").slice(0, 60);
+  const base = slugify(name) || "project";
+  let id = base;
+  for (let n = 2; fs.existsSync(path.join(vault, "projects", id)); n += 1) id = `${base}-${n}`.slice(0, 40);
+  const project: ProjectDoc = {
+    id,
+    name,
+    folder: `projects/${id}`,
+    summary: absolute || "A new folder inside the vault.",
+    ...(absolute ? { path: absolute } : {}),
+  };
+  writeJson(`projects/${id}/project.json`, project);
+  return project;
+}
+
+/** Takes a project off the list. A folder elsewhere on this computer is left exactly as it is. */
+export function removeProject(id: string): void {
+  const project = listProjects().find((item) => item.id === safeId(id));
+  if (!project) throw new Error("That project is not in the list.");
+  const marker = inside(ensureVault(), `projects/${project.id}/project.json`);
+  if (project.path) fs.rmSync(marker, { force: true });
+  else fs.rmSync(inside(ensureVault(), project.folder), { recursive: true, force: true });
+  for (const chat of listChats()) {
+    if (chat.projectId !== project.id) continue;
+    writeChat({ ...chat, projectId: null });
+  }
+}
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
 }
 
 export function listNotes(): NoteDoc[] {
@@ -260,9 +328,7 @@ export async function readState(canvasId?: string): Promise<HostState> {
   const canvases = listCanvases();
   const selected = canvases.some((item) => item.id === canvasId)
     ? canvasId!
-    : canvases.some((item) => item.id === "studio")
-      ? "studio"
-      : canvases[0]?.id;
+    : canvases.find((item) => isMain(item.id))?.id || canvases[0]?.id;
   if (!selected) throw new Error("The vault has no canvas.");
   const canvas = readCanvas(selected);
   const projects = listProjects();
@@ -282,15 +348,35 @@ export async function readState(canvasId?: string): Promise<HostState> {
   };
 }
 
-function walk(dir: string, root: string, visit: (relative: string) => void): void {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+function walk(
+  dir: string,
+  root: string,
+  visit: (relative: string) => void,
+  limits: { depth: number; max: number; count: { value: number } },
+): void {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (limits.count.value >= limits.max) return;
     const absolute = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      walk(absolute, root, visit);
+      if (limits.depth >= 6 || SKIPPED_DIRS.has(entry.name) || entry.name.startsWith(".")) continue;
+      walk(absolute, root, visit, { ...limits, depth: limits.depth + 1 });
       continue;
     }
+    if (!entry.isFile()) continue;
+    limits.count.value += 1;
     visit(path.relative(root, absolute).replace(/\\/g, "/"));
   }
+}
+
+function isMain(id: string): boolean {
+  return MAIN_CANVASES.includes(id);
 }
 
 function freeSpot(canvas: CanvasDoc): { x: number; y: number } {
@@ -306,53 +392,70 @@ function isProvider(value: unknown): value is ProviderId {
   return value === "local" || value === "compatible" || value === "claude" || value === "codex";
 }
 
-const SAMPLE_AGENTS: Record<string, { title: string; agent: AgentId; from: string }> = {
-  pricing: { title: "Claude", agent: "claude", from: "Pricing" },
-  changelog: { title: "ChatGPT", agent: "chatgpt", from: "Changelog" },
-  desk: { title: "Gemini", agent: "gemini", from: "Desk" },
-};
+const SAMPLE_CHATS = ["pricing", "changelog", "desk"];
+const SAMPLE_NOTES = ["notes/welcome.md", "notes/field.md"];
+const SAMPLE_CARDS = ["cards/friday-launch.html"];
 
-function migrateSampleAgents(dest: string): void {
-  for (const [id, sample] of Object.entries(SAMPLE_AGENTS)) {
+/**
+ * Vaults made before 0.2.3 started with the Northline sample: a trail-journal project, three
+ * sample conversations, notes, a card, and a second canvas. Clear them out once, so an
+ * existing install opens to the same empty workspace a new one does. Anything the person
+ * made themselves is kept.
+ */
+export function removeSampleContent(dest: string): void {
+  const metaFile = path.join(dest, "meta.json");
+  let meta: { seed?: number } = {};
+  try {
+    meta = JSON.parse(fs.readFileSync(metaFile, "utf8")) as { seed?: number };
+  } catch {
+    meta = {};
+  }
+  if ((meta.seed || 0) >= 2) return;
+
+  const removedChats = new Set<string>();
+  for (const id of SAMPLE_CHATS) {
     const file = path.join(dest, "chats", `${id}.json`);
-    if (!fs.existsSync(file)) continue;
-    const chat = JSON.parse(fs.readFileSync(file, "utf8")) as ChatDoc;
-    let changed = false;
-    if (chat.title === sample.from) {
-      chat.title = sample.title;
-      changed = true;
+    if (fs.existsSync(file)) {
+      fs.rmSync(file, { force: true });
+      removedChats.add(id);
     }
-    if (!chat.agent) {
-      chat.agent = sample.agent;
-      changed = true;
-    }
-    for (const message of chat.messages) {
-      const next = message.text
-        .replaceAll("Send me a change from Pricing", "Send me a change from Claude")
-        .replaceAll("Desk stays with the canvas. Ask for a card, a note, another agent, or a change to the Northline page.", "This column is Gemini. Ask for a card, a note, or a change to the sample Northline page.");
-      if (next !== message.text) {
-        message.text = next;
-        changed = true;
-      }
-    }
-    if (changed) fs.writeFileSync(file, JSON.stringify(chat, null, 2) + "\n");
   }
-  const canvases = path.join(dest, "canvases");
-  if (!fs.existsSync(canvases)) return;
-  for (const name of fs.readdirSync(canvases)) {
-    if (!name.endsWith(".json")) continue;
-    const file = path.join(canvases, name);
-    const canvas = JSON.parse(fs.readFileSync(file, "utf8")) as CanvasDoc;
-    let changed = false;
-    for (const node of canvas.nodes) {
-      const sample = node.chatId ? SAMPLE_AGENTS[node.chatId] : undefined;
-      if (sample && node.title === sample.from) {
-        node.title = sample.title;
-        changed = true;
-      }
+  const sampleProject = path.join(dest, "projects", "northline");
+  fs.rmSync(sampleProject, { recursive: true, force: true });
+  for (const relative of [...SAMPLE_NOTES, ...SAMPLE_CARDS]) fs.rmSync(path.join(dest, relative), { force: true });
+
+  const canvasDir = path.join(dest, "canvases");
+  if (fs.existsSync(canvasDir)) {
+    const fieldNotes = path.join(canvasDir, "field-notes.json");
+    if (fs.existsSync(fieldNotes)) {
+      const doc = JSON.parse(fs.readFileSync(fieldNotes, "utf8")) as CanvasDoc;
+      const own = doc.nodes.filter((node) => !isSampleNode(node, removedChats));
+      if (own.length === 0) fs.rmSync(fieldNotes, { force: true });
     }
-    if (changed) fs.writeFileSync(file, JSON.stringify(canvas, null, 2) + "\n");
+    for (const name of fs.readdirSync(canvasDir)) {
+      if (!name.endsWith(".json")) continue;
+      const file = path.join(canvasDir, name);
+      const doc = JSON.parse(fs.readFileSync(file, "utf8")) as CanvasDoc;
+      const kept = doc.nodes.filter((node) => !isSampleNode(node, removedChats));
+      const keptIds = new Set(kept.map((node) => node.id));
+      doc.nodes = kept;
+      doc.edges = doc.edges.filter((edge) => keptIds.has(edge.from) && keptIds.has(edge.to));
+      if (doc.id === "studio" && doc.name === "Studio") doc.name = "Workspace";
+      fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n");
+    }
+    if (fs.readdirSync(canvasDir).filter((name) => name.endsWith(".json")).length === 0) {
+      fs.cpSync(path.join(seedRoot(), "canvases"), canvasDir, { recursive: true });
+    }
   }
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, seed: 2 }, null, 2) + "\n");
+}
+
+function isSampleNode(node: CanvasNode, removedChats: Set<string>): boolean {
+  if (node.chatId && removedChats.has(node.chatId)) return true;
+  if (node.projectId === "northline") return true;
+  if (node.notePath && SAMPLE_NOTES.includes(node.notePath)) return true;
+  if (node.cardPath && SAMPLE_CARDS.includes(node.cardPath)) return true;
+  return false;
 }
 
 function isTheme(value: unknown): value is ThemeId {

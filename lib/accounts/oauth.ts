@@ -14,7 +14,7 @@ export function listenForCallback(
   state: string,
   port: number,
   timeoutMs: number,
-): { ready: Promise<number>; result: Promise<URL> } {
+): { ready: Promise<number>; result: Promise<URL>; cancel: () => Promise<void> } {
   let done = false;
   let resolveResult: (url: URL) => void = () => undefined;
   let rejectResult: (error: Error) => void = () => undefined;
@@ -43,13 +43,22 @@ export function listenForCallback(
     finish(null, url);
   });
   const timer = setTimeout(() => finish(new Error("Sign-in timed out. Try again.")), timeoutMs);
+  let closed: Promise<void> = Promise.resolve();
   const finish = (error: Error | null, url?: URL) => {
     if (done) return;
     done = true;
     clearTimeout(timer);
-    server.close();
+    closed = new Promise<void>((resolve) => {
+      if (!server.listening) return resolve();
+      server.close(() => resolve());
+      server.closeAllConnections?.();
+    });
     if (error) rejectResult(error);
     else if (url) resolveResult(url);
+  };
+  const cancel = () => {
+    finish(new Error("Sign-in was replaced."));
+    return closed;
   };
   server.on("error", (error) => {
     finish(error instanceof Error ? error : new Error("Could not open the sign-in callback."));
@@ -63,7 +72,7 @@ export function listenForCallback(
       reject(error instanceof Error ? error : new Error("Could not open the sign-in callback."));
     });
   });
-  return { ready, result };
+  return { ready, result, cancel };
 }
 
 type Jwk = CryptoJwk & { kid?: string };

@@ -6,6 +6,46 @@ import { presentAccounts } from "@/lib/accounts/present";
 import { readAccounts, writeAccounts, type AccountFile, type KeySecret, type TokenSecret } from "@/lib/accounts/secrets";
 import type { AccountPublic, AgentId, UsageView } from "@/lib/types";
 
+const NAMES: Record<AgentId, string> = {
+  claude: "Claude",
+  chatgpt: "ChatGPT",
+  grok: "Grok",
+  cursor: "Cursor",
+  deepseek: "Deepseek",
+  gemini: "Gemini",
+  kimi: "Kimi",
+};
+
+export function accountName(agent: AgentId): string {
+  return NAMES[agent] || agent;
+}
+
+/** Whether a window set to this account can send right now. Reads only the vault's account file. */
+export function isConnected(agent: AgentId): boolean {
+  const file = readAccounts();
+  if (agent === "claude") return Boolean(file.claudeReady);
+  if (agent === "chatgpt") return Boolean(file.chatgpt?.accessToken);
+  if (agent === "grok") return Boolean(file.grok?.accessToken);
+  if (agent === "gemini") return Boolean(file.gemini?.apiKey);
+  if (agent === "deepseek") return Boolean(file.deepseek?.apiKey);
+  if (agent === "kimi") return Boolean(file.kimi?.apiKey);
+  return false;
+}
+
+function withLocal(prompt: string, localReply: string): string {
+  return localReply ? `${prompt}\n\nLocal result: ${localReply}` : prompt;
+}
+
+type PendingGrok = {
+  verifier: string;
+  challenge: string;
+  nonce: string;
+  redirectUri: string;
+  state: string;
+  cancel: () => Promise<void>;
+};
+let pendingGrok: PendingGrok | null = null;
+
 const waiting = new Set<AgentId>();
 const errors = new Map<AgentId, string>();
 let usageCache: { at: number; usage: Partial<Record<AgentId, UsageView>> } = { at: 0, usage: {} };
@@ -46,6 +86,13 @@ export async function listAccounts(refresh = false): Promise<AccountPublic[]> {
 }
 
 export async function beginSignIn(provider: "chatgpt" | "grok"): Promise<string> {
+  if (provider === "grok" && pendingGrok) {
+    // A Grok sign-in that never came back would hold port 56121; start it over instead.
+    const stale = pendingGrok;
+    pendingGrok = null;
+    await stale.cancel();
+    waiting.delete("grok");
+  }
   if (waiting.has(provider)) throw new Error("A sign-in is already open for that account.");
   errors.delete(provider);
   waiting.add(provider);
@@ -268,49 +315,98 @@ async function beginGrok(): Promise<string> {
     plan: "generic",
     referrer: "agenticroom",
   }).toString();
-  void finishGrok(loop.result, { verifier, challenge, nonce, redirectUri });
+  const pending: PendingGrok = { verifier, challenge, nonce, redirectUri, state, cancel: loop.cancel };
+  pendingGrok = pending;
+  void finishGrok(loop.result, pending);
   return url.toString();
 }
 
-async function finishGrok(
-  result: Promise<URL>,
-  pending: { verifier: string; challenge: string; nonce: string; redirectUri: string },
-): Promise<void> {
+/**
+ * xAI sometimes shows the authorization code on its own page instead of sending the browser
+ * back to AgenticRoom. The person pastes that code (or the whole address) here, and it is
+ * exchanged with the same PKCE verifier the waiting sign-in started with.
+ */
+export async function finishGrokWithCode(input: string): Promise<void> {
+  const pending = pendingGrok;
+  if (!pending) throw new Error("Choose Sign in with Grok first, then paste the code it shows.");
+  const text = input.trim();
+  if (!text) throw new Error("Paste the code from the Grok sign-in page.");
+  let code = text;
+  if (/^https?:\/\//i.test(text)) {
+    const url = new URL(text);
+    if (url.searchParams.get("state") && url.searchParams.get("state") !== pending.state) {
+      throw new Error("That address is from a different sign-in. Choose Sign in with Grok again.");
+    }
+    code = url.searchParams.get("code") || "";
+  } else if (text.includes("code=")) {
+    code = new URLSearchParams(text.slice(text.indexOf("?") + 1)).get("code") || "";
+  }
+  if (!code || code.length > 2048) throw new Error("That does not look like a Grok sign-in code.");
+  pendingGrok = null;
+  await pending.cancel();
   try {
-    const url = await result;
-    const token = await postForm(GROK_TOKEN, {
-      grant_type: "authorization_code",
-      client_id: GROK_CLIENT,
-      code: url.searchParams.get("code") || "",
-      redirect_uri: pending.redirectUri,
-      code_verifier: pending.verifier,
-      code_challenge: pending.challenge,
-      code_challenge_method: "S256",
-    });
-    const idToken = String(token.id_token || "");
-    const payload = idToken
-      ? await verifyIdToken(idToken, { issuer: "https://auth.x.ai", audience: GROK_CLIENT, nonce: pending.nonce }, GROK_JWKS)
-      : {};
-    const accessToken = String(token.access_token || "");
-    const models = await modelList("https://api.x.ai/v1/models", accessToken);
-    const file = readAccounts();
-    file.grok = {
-      email: typeof payload.email === "string" ? payload.email : "",
-      name: typeof payload.name === "string" ? payload.name : "",
-      accessToken,
-      refreshToken: String(token.refresh_token || ""),
-      expiresAt: Date.now() + Number(token.expires_in || 3600) * 1000,
-      model: models.find((item) => item.id.includes("grok"))?.id || models[0]?.id || null,
-      models,
-    };
-    writeAccounts(file);
+    await exchangeGrok(code, pending);
     errors.delete("grok");
-    usageCache.at = 0;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Grok sign-in failed.";
+    errors.set("grok", /invalid_grant/.test(message) ? "Grok did not accept that code. It works once and expires in a few minutes. Choose Sign in with Grok to get a new one." : message);
+    throw new Error(errors.get("grok"));
+  } finally {
+    waiting.delete("grok");
+  }
+}
+
+async function finishGrok(result: Promise<URL>, pending: PendingGrok): Promise<void> {
+  let url: URL;
+  try {
+    url = await result;
+  } catch (error) {
+    // Cancelled because a pasted code or a fresh attempt took over: that path reports for itself.
+    if (pendingGrok !== pending) return;
+    pendingGrok = null;
+    errors.set("grok", error instanceof Error ? error.message : "Grok sign-in failed.");
+    waiting.delete("grok");
+    return;
+  }
+  if (pendingGrok === pending) pendingGrok = null;
+  try {
+    await exchangeGrok(url.searchParams.get("code") || "", pending);
+    errors.delete("grok");
   } catch (error) {
     errors.set("grok", error instanceof Error ? error.message : "Grok sign-in failed.");
   } finally {
     waiting.delete("grok");
   }
+}
+
+async function exchangeGrok(code: string, pending: PendingGrok): Promise<void> {
+  const token = await postForm(GROK_TOKEN, {
+    grant_type: "authorization_code",
+    client_id: GROK_CLIENT,
+    code,
+    redirect_uri: pending.redirectUri,
+    code_verifier: pending.verifier,
+    code_challenge: pending.challenge,
+    code_challenge_method: "S256",
+  });
+  const idToken = String(token.id_token || "");
+  const payload = idToken
+    ? await verifyIdToken(idToken, { issuer: "https://auth.x.ai", audience: GROK_CLIENT, nonce: pending.nonce }, GROK_JWKS)
+    : {};
+  const accessToken = String(token.access_token || "");
+  const models = await modelList("https://api.x.ai/v1/models", accessToken);
+  const file = readAccounts();
+  file.grok = {
+    email: typeof payload.email === "string" ? payload.email : "",
+    name: typeof payload.name === "string" ? payload.name : "",
+    accessToken,
+    refreshToken: String(token.refresh_token || ""),
+    expiresAt: Date.now() + Number(token.expires_in || 3600) * 1000,
+    model: models.find((item) => item.id.includes("grok"))?.id || models[0]?.id || null,
+    models,
+  };
+  writeAccounts(file);
+  usageCache.at = 0;
 }
 
 async function collectUsage(file: AccountFile): Promise<Partial<Record<AgentId, UsageView>>> {
@@ -410,7 +506,7 @@ async function chatGptReply(file: AccountFile, token: string, secret: TokenSecre
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({
       model: secret.model,
-      input: [{ role: "user", content: `${prompt}\n\nLocal result: ${localReply}` }],
+      input: [{ role: "user", content: withLocal(prompt, localReply) }],
       store: false,
       stream: true,
     }),
@@ -463,7 +559,7 @@ async function chatReply(url: string, secret: { apiKey: string; model: string | 
       model: secret.model,
       messages: [
         { role: "system", content: "You are an agent inside AgenticRoom. The local worker already edited files when it could. Add a short note. Do not invent file changes." },
-        { role: "user", content: `${prompt}\n\nLocal result: ${localReply}` },
+        { role: "user", content: withLocal(prompt, localReply) },
       ],
     }),
     signal: AbortSignal.timeout(30000),
@@ -481,7 +577,7 @@ async function geminiReply(secret: KeySecret, prompt: string, localReply: string
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: `${prompt}\n\nLocal result: ${localReply}` }] }],
+        contents: [{ role: "user", parts: [{ text: withLocal(prompt, localReply) }] }],
       }),
       signal: AbortSignal.timeout(30000),
     },
@@ -493,7 +589,7 @@ async function geminiReply(secret: KeySecret, prompt: string, localReply: string
 
 async function claudeReply(file: AccountFile, prompt: string, localReply: string, cwd: string): Promise<string | null> {
   if (!file.claudeReady || !commandExists("claude")) return null;
-  const result = await runProcess("claude", ["-p", `${prompt}\n\nLocal result: ${localReply}`], cwd, 60000);
+  const result = await runProcess("claude", ["-p", withLocal(prompt, localReply)], cwd, 60000);
   return result.ok ? result.output.trim() || null : null;
 }
 

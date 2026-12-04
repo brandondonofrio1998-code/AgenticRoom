@@ -1,4 +1,4 @@
-import { beginSignIn, checkClaude, chooseModel, launchClaudeLogin, listAccounts, saveKey, signOut } from "@/lib/accounts/connect";
+import { beginSignIn, checkClaude, finishGrokWithCode, chooseModel, launchClaudeLogin, listAccounts, saveKey, signOut } from "@/lib/accounts/connect";
 import { isAgent } from "@/lib/accounts/secrets";
 import { jsonError } from "@/lib/http";
 
@@ -22,6 +22,10 @@ export async function POST(request: Request) {
       if (provider !== "chatgpt" && provider !== "grok") throw new Error("That account does not use this sign-in.");
       const url = await beginSignIn(provider);
       return Response.json({ url, accounts: await listAccounts() });
+    }
+    if (action === "grok-code") {
+      await finishGrokWithCode(String(body.code || ""));
+      return Response.json({ message: "Grok is signed in.", accounts: await listAccounts(true) });
     }
     if (action === "claude-login") {
       const message = launchClaudeLogin();

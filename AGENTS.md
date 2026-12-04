@@ -29,10 +29,12 @@ npm run release        # needs GH_TOKEN; uploads dist/ to a new GitHub release
 
 ## Layout
 
-- `components/host/` holds the workspace UI, settings, and accounts.
+- `components/host/` holds the workspace UI, settings, and accounts. `desk.tsx` is the floating-window layer; the snapping and tiling math is in `lib/windows.ts` and is unit tested.
 - `app/api/` holds the route handlers: state, chats, agent, accounts, settings, terminal, updates, vault.
-- `lib/vault.ts` reads and writes the vault. First run copies `seed/vault` to `data/vault`, or to `HOST_VAULT` when set. Keep file paths inside the vault through `lib/paths.ts`.
-- `lib/agent/` holds the local worker that edits the sample Northline page.
+- `lib/vault.ts` reads and writes the vault. First run copies `seed/vault` (one empty workspace, default settings) to `data/vault`, or to `HOST_VAULT` when set. Keep file paths inside the vault through `lib/paths.ts`. `removeSampleContent` clears the pre-0.2.3 Northline sample from an older vault once, recorded as `seed: 2` in `meta.json`.
+- Projects: `projects/<id>/project.json` in the vault. A project with `path` is a folder elsewhere on the computer (added with Choose folder or a typed path); `projectRoot()` resolves either kind. Removing a project never deletes a folder outside the vault.
+- `lib/agent/` holds the local worker. It edits `site/index.html` in a project when there is one; the planner tests use `tests/fixtures/northline.html`.
+- `desktop/preload.cjs` exposes `window.agenticroom.chooseFolder()` to the page; `desktop/main.mjs` answers it with the system folder dialog, only for pages from its own server.
 - `lib/accounts/` holds sign-in and usage for Claude, ChatGPT, Grok, Gemini, Deepseek, Kimi, and Cursor.
 - `scripts/` holds the desktop packaging and release steps.
 
@@ -42,4 +44,6 @@ npm run release        # needs GH_TOKEN; uploads dist/ to a new GitHub release
 - Never invent a remaining-usage percent. Show one only when the provider reports it. Grok reports a percent; Deepseek and Kimi report balances.
 - Keys and tokens stay in `accounts.json` in the vault, mode 0600. They are never sent to the browser.
 - Do not commit `data/`, `dist/`, `.next/`, or `node_modules/`.
-- The sample chat ids `pricing`, `changelog`, and `desk` stay fixed. Tests use them. Their display names are Claude, ChatGPT, and Gemini.
+- Do not add sample content to `seed/vault`. A new copy starts empty.
+- A conversation set to an account that is not signed in must not send: `runAgent` throws `NotSignedInError` (HTTP 409, `code: "not_signed_in"`) instead of answering with the local worker.
+- `npm run pack:desktop` ends with `scripts/smoke-server.mjs`, which copies each packaged server to a temp folder, adds a temp project folder, and runs a sample edit there. It also accepts extra server folders as arguments.
