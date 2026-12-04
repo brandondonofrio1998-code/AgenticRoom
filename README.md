@@ -79,7 +79,7 @@ The installed app checks [GitHub Releases](https://github.com/brandondonofrio199
 
 Your vault is not touched by an update.
 
-To publish a release, raise `version` in `package.json` and `lib/version.ts`, run `npm run pack:desktop`, then run `GH_TOKEN=<token with release access> npm run release`. Installed copies pick it up on their next check.
+To publish a release, raise `version` in `package.json` and `lib/version.ts`, add `release-notes/<version>.md`, and merge to main. The Release workflow in GitHub Actions builds the installers, tests them, and publishes the release; installed copies pick it up on their next check. To publish by hand instead, run `npm run pack:desktop`, then `GH_TOKEN=<token with release access> npm run release release-notes/<version>.md`.
 
 On Linux, the Windows installer step needs Wine, including 32-bit Wine, because the setup program is a 32-bit NSIS executable. The disk images need `mkfs.hfsplus` from hfsprogs, plus the `hfsplus` and `dmg` tools from [libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus), with `HFSPLUS` and `DMG` set to those two binaries, and `rcodesign` from [apple-codesign](https://github.com/indygreg/apple-platform-rs/releases) (or `RCODESIGN`) for the ad-hoc signature. On a Mac, `npm run pack:desktop` builds the disk images directly.
 

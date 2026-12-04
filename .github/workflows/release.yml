@@ -1,0 +1,88 @@
+# Publishes an AgenticRoom release whenever main carries a version that has no release yet.
+# Raise "version" in package.json and lib/version.ts, add release-notes/<version>.md, and merge:
+# this builds the Windows and Mac installers, runs the tests and the packaged-server check,
+# and publishes v<version> with the files installed copies update from.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check whether this version is already released
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$version is already released; nothing to do."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.needed == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install packaging tools
+        if: steps.version.outputs.needed == 'true'
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            wine wine64 wine32:i386 hfsprogs cmake zlib1g-dev libbz2-dev libssl-dev liblzma-dev
+          git clone -q https://github.com/mozilla/libdmg-hfsplus.git "$RUNNER_TEMP/libdmg"
+          git -C "$RUNNER_TEMP/libdmg" checkout -q e18579b391950589b9ed16ee630c54ce4319bb29
+          cmake -S "$RUNNER_TEMP/libdmg" -B "$RUNNER_TEMP/libdmg/build" >/dev/null
+          make -C "$RUNNER_TEMP/libdmg/build" -j4 >/dev/null
+          curl -sSLf -o "$RUNNER_TEMP/rcodesign.tgz" \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$RUNNER_TEMP/rcodesign.tgz" -C "$RUNNER_TEMP"
+          {
+            echo "HFSPLUS=$RUNNER_TEMP/libdmg/build/hfs/hfsplus"
+            echo "DMG=$RUNNER_TEMP/libdmg/build/dmg/dmg"
+            echo "RCODESIGN=$RUNNER_TEMP/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign"
+          } >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        if: steps.version.outputs.needed == 'true'
+        run: npm ci --no-audit --no-fund
+
+      - name: Test
+        if: steps.version.outputs.needed == 'true'
+        run: |
+          npm test
+          npx eslint
+
+      - name: Build the installers and check each packaged server
+        if: steps.version.outputs.needed == 'true'
+        # Wine 9.0 aborts at start-up when TMPDIR is set.
+        run: env -u TMPDIR npm run pack:desktop
+
+      - name: Publish the release
+        if: steps.version.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TARGET: ${{ github.sha }}
+        run: |
+          notes="release-notes/${{ steps.version.outputs.version }}.md"
+          if [ -f "$notes" ]; then npm run release -- "$notes"; else npm run release; fi
