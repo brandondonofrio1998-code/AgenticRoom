@@ -1,5 +1,5 @@
-import { spawn } from "child_process";
-import { commandExists, runProcess } from "@/lib/terminal";
+import { CLI_NAMES, cliAgentsEnabled, launchLogin, runTool, type CliAgent } from "@/lib/agent/cli";
+import { commandExists } from "@/lib/terminal";
 import { deepseekBalance, grokRemaining, kimiBalance, listedModels } from "@/lib/accounts/meters";
 import { listenForCallback, pkceChallenge, postForm, publicFailure, randomToken, verifyIdToken } from "@/lib/accounts/oauth";
 import { presentAccounts } from "@/lib/accounts/present";
@@ -7,7 +7,8 @@ import { readAccounts, writeAccounts, type AccountFile, type KeySecret, type Tok
 import type { AccountPublic, AgentId, UsageView } from "@/lib/types";
 
 const NAMES: Record<AgentId, string> = {
-  claude: "Claude",
+  claude: "Claude Code",
+  codex: "Codex",
   chatgpt: "ChatGPT",
   grok: "Grok",
   cursor: "Cursor",
@@ -23,7 +24,6 @@ export function accountName(agent: AgentId): string {
 /** Whether a window set to this account can send right now. Reads only the vault's account file. */
 export function isConnected(agent: AgentId): boolean {
   const file = readAccounts();
-  if (agent === "claude") return Boolean(file.claudeReady);
   if (agent === "chatgpt") return Boolean(file.chatgpt?.accessToken);
   if (agent === "grok") return Boolean(file.grok?.accessToken);
   if (agent === "gemini") return Boolean(file.gemini?.apiKey);
@@ -47,9 +47,13 @@ type PendingGrok = {
 let pendingGrok: PendingGrok | null = null;
 
 const waiting = new Set<AgentId>();
+const logins = new Map<CliAgent, { cancel: () => void }>();
 const errors = new Map<AgentId, string>();
 let usageCache: { at: number; usage: Partial<Record<AgentId, UsageView>> } = { at: 0, usage: {} };
-let claudeCache: { at: number; installed: boolean; signedIn: boolean } = { at: 0, installed: false, signedIn: false };
+const cliCache: Record<CliAgent, { at: number; installed: boolean; signedIn: boolean }> = {
+  claude: { at: 0, installed: false, signedIn: false },
+  codex: { at: 0, installed: false, signedIn: false },
+};
 
 const CHATGPT_AUTH = "https://auth.openai.com/api/accounts/authorize";
 const CHATGPT_TOKEN = "https://auth.openai.com/api/accounts/oauth/token";
@@ -61,21 +65,25 @@ const GROK_JWKS = "https://auth.x.ai/.well-known/jwks.json";
 
 export async function listAccounts(refresh = false): Promise<AccountPublic[]> {
   const file = readAccounts();
-  const claude = await claudeState();
+  const cliAgents = cliAgentsEnabled();
+  const none = { installed: false, signedIn: false };
+  const cli = cliAgents ? { claude: await cliState("claude"), codex: await cliState("codex") } : { claude: none, codex: none };
   if (refresh || Date.now() - usageCache.at > 45000) {
     usageCache = { at: Date.now(), usage: await collectUsage(file) };
   }
   return presentAccounts(file, {
-    claudeInstalled: claude.installed,
-    claudeSignedIn: claude.signedIn,
+    cli,
+    cliAgents,
     usage: usageCache.usage,
     waiting: {
       claude: waiting.has("claude"),
+      codex: waiting.has("codex"),
       chatgpt: waiting.has("chatgpt"),
       grok: waiting.has("grok"),
     },
     errors: {
       claude: errors.get("claude") || null,
+      codex: errors.get("codex") || null,
       chatgpt: errors.get("chatgpt") || null,
       grok: errors.get("grok") || null,
       gemini: errors.get("gemini") || null,
@@ -106,28 +114,49 @@ export async function beginSignIn(provider: "chatgpt" | "grok"): Promise<string>
   }
 }
 
-export function launchClaudeLogin(): string {
-  if (!commandExists("claude")) {
-    const message = "Claude Code is not installed on this machine.";
-    errors.set("claude", message);
+export function launchCliLogin(agent: CliAgent): string {
+  const name = CLI_NAMES[agent];
+  if (!cliAgentsEnabled()) throw new Error(`${name} runs only in the AgenticRoom desktop app.`);
+  logins.get(agent)?.cancel();
+  const login = launchLogin(agent);
+  if (!login) {
+    const message = `${name} is not installed on this computer.`;
+    errors.set(agent, message);
     return message;
   }
-  errors.delete("claude");
-  const child = spawn("claude", ["auth", "login"], { detached: true, stdio: "ignore" });
-  child.on("error", () => errors.set("claude", "Claude Code did not open its sign-in."));
-  child.unref();
-  return "Claude Code is opening its own sign-in. AgenticRoom never sees that password. Choose Check again when it finishes.";
+  errors.delete(agent);
+  waiting.add(agent);
+  logins.set(agent, login);
+  const file = readAccounts();
+  if (agent === "claude") file.claudeReady = true;
+  else file.codexReady = true;
+  writeAccounts(file);
+  // When the tool's own sign-in ends, look at the result so the row updates by itself.
+  void login.exited.then(async () => {
+    if (logins.get(agent) !== login) return; // a newer sign-in replaced this one
+    cliCache[agent].at = 0;
+    const state = await cliState(agent);
+    if (logins.get(agent) !== login) return;
+    logins.delete(agent);
+    // Clear "waiting" last, so the row never shows a half-updated state.
+    if (!state.signedIn) errors.set(agent, `${name} did not finish signing in. Try again.`);
+    else errors.delete(agent);
+    waiting.delete(agent);
+  });
+  return `${name} opened its own sign-in in your browser. AgenticRoom never sees that password, and this row updates when you finish.`;
 }
 
-export async function checkClaude(): Promise<void> {
-  claudeCache.at = 0;
-  const state = await claudeState();
+export async function checkCli(agent: CliAgent): Promise<void> {
+  const name = CLI_NAMES[agent];
+  cliCache[agent].at = 0;
+  const state = await cliState(agent);
   const file = readAccounts();
-  file.claudeReady = state.signedIn;
+  if (agent === "claude") file.claudeReady = true;
+  else file.codexReady = true;
   writeAccounts(file);
-  if (!state.installed) errors.set("claude", "Claude Code is not installed on this machine.");
-  else if (!state.signedIn) errors.set("claude", "Claude Code is not signed in yet.");
-  else errors.delete("claude");
+  if (!state.installed) errors.set(agent, `${name} is not installed on this computer.`);
+  else if (!state.signedIn) errors.set(agent, `${name} is not signed in yet.`);
+  else errors.delete(agent);
 }
 
 export async function saveKey(provider: "gemini" | "deepseek" | "kimi", apiKey: string): Promise<void> {
@@ -161,6 +190,7 @@ export function chooseModel(provider: AgentId, model: string): void {
 export function signOut(provider: AgentId): void {
   const file = readAccounts();
   if (provider === "claude") file.claudeReady = false;
+  if (provider === "codex") file.codexReady = false;
   if (provider === "chatgpt") delete file.chatgpt;
   if (provider === "grok") delete file.grok;
   if (provider === "gemini") delete file.gemini;
@@ -175,13 +205,8 @@ export async function replyWithAccount(
   agent: AgentId,
   prompt: string,
   localReply: string,
-  cwd: string,
 ): Promise<{ connected: boolean; text: string | null }> {
   const file = readAccounts();
-  if (agent === "claude") {
-    if (!file.claudeReady) return { connected: false, text: null };
-    return { connected: true, text: await claudeReply(file, prompt, localReply, cwd) };
-  }
   if (agent === "chatgpt") {
     if (!file.chatgpt) return { connected: false, text: null };
     return { connected: true, text: await tokenReply(file, "chatgpt", prompt, localReply) };
@@ -587,22 +612,33 @@ async function geminiReply(secret: KeySecret, prompt: string, localReply: string
   return body.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim() || null;
 }
 
-async function claudeReply(file: AccountFile, prompt: string, localReply: string, cwd: string): Promise<string | null> {
-  if (!file.claudeReady || !commandExists("claude")) return null;
-  const result = await runProcess("claude", ["-p", withLocal(prompt, localReply)], cwd, 60000);
-  return result.ok ? result.output.trim() || null : null;
+/** Forgets the saved sign-in checks so the next one asks the tool again. */
+export function forgetCliState(): void {
+  cliCache.claude.at = 0;
+  cliCache.codex.at = 0;
 }
 
-async function claudeState(): Promise<{ installed: boolean; signedIn: boolean }> {
-  if (Date.now() - claudeCache.at < 20000) return claudeCache;
-  const installed = commandExists("claude");
-  if (!installed) {
-    claudeCache = { at: Date.now(), installed: false, signedIn: false };
-    return claudeCache;
+/** Whether a command-line agent is installed here and signed in, checked with the tool itself. */
+export async function cliState(agent: CliAgent): Promise<{ installed: boolean; signedIn: boolean }> {
+  const cached = cliCache[agent];
+  if (Date.now() - cached.at < 20000) return cached;
+  if (!commandExists(agent)) {
+    cliCache[agent] = { at: Date.now(), installed: false, signedIn: false };
+    return cliCache[agent];
   }
-  const result = await runProcess("claude", ["auth", "status", "--text"], process.cwd(), 8000);
-  const text = result.output.toLowerCase();
-  const signedIn = /sign-in:|signed in|logged in/.test(text) && !/not signed|not logged/.test(text);
-  claudeCache = { at: Date.now(), installed: true, signedIn };
-  return claudeCache;
+  const result = agent === "claude" ? await runTool("claude", ["auth", "status"], 8000) : await runTool("codex", ["login", "status"], 8000);
+  const signedIn = result.ok && (agent === "claude" ? claudeLoggedIn(result.output) : /logged in/i.test(result.output) && !/not logged in/i.test(result.output));
+  cliCache[agent] = { at: Date.now(), installed: true, signedIn };
+  return cliCache[agent];
+}
+
+/** `claude auth status` prints JSON; older builds print text. */
+export function claudeLoggedIn(output: string): boolean {
+  try {
+    const parsed = JSON.parse(output) as { loggedIn?: unknown };
+    return parsed.loggedIn === true;
+  } catch {
+    const text = output.toLowerCase();
+    return /sign-in:|signed in|logged in|login method/.test(text) && !/not signed|not logged/.test(text);
+  }
 }

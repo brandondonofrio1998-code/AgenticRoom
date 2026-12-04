@@ -39,6 +39,7 @@ import { AccountsSection, StatusDot } from "@/components/host/accounts";
 import { AddProjectDialog } from "@/components/host/add-project";
 import { Desk, type DeskWindow, type WindowLayout } from "@/components/host/desk";
 import { NodeBody, type AccountHooks } from "@/components/host/nodes";
+import { MAX_HOPS, endsWithDone, handoffPrompt, handoffShown, partnerOf, togetherPrompt } from "@/lib/relay";
 import { SettingsDialog, UpdateDialog } from "@/components/host/settings-dialog";
 import type { AccountPublic, CanvasNode, HostState, UpdateStatus } from "@/lib/types";
 import { tileRects, type Bounds } from "@/lib/windows";
@@ -58,7 +59,8 @@ export function Workspace() {
   const [state, setState] = useState<HostState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busyChatId, setBusyChatId] = useState<string | null>(null);
+  const [busyChats, setBusyChats] = useState<string[]>([]);
+  const relayStop = useRef(false);
   const [previewNonce, setPreviewNonce] = useState(0);
   const [navOpen, setNavOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
@@ -118,6 +120,18 @@ export function Workspace() {
     }, 2000);
     return () => window.clearInterval(timer);
   }, [accounts, loadAccounts]);
+
+  // While Claude Code or Codex is working in a window, its steps arrive in the vault as it goes.
+  const anyWorking = Boolean(state?.chats.some((chat) => chat.status === "working")) || busyChats.length > 0;
+  useEffect(() => {
+    if (!anyWorking) return;
+    const canvasId = state?.canvas.id;
+    const timer = window.setInterval(() => {
+      load(canvasId).catch(() => undefined);
+    }, 900);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyWorking, load]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = state?.settings.theme || "phosphor";
@@ -215,27 +229,46 @@ export function Workspace() {
     if (id) writeStore(PROJECT_KEY, id);
   }
 
-  async function send(chatId: string, prompt: string, seen: string[] = []) {
+  async function send(chatId: string, prompt: string, seen: string[] = [], handoff = 0, shown?: string) {
     if (!state || seen.includes(chatId)) return;
-    setBusyChatId(chatId);
+    if (handoff === 0) relayStop.current = false;
+    setBusyChats((list) => [...list, chatId]);
     setBanner(null);
+    let relay: { to: string; prompt: string; shown: string } | null = null;
     try {
       const next = await request<HostState>("/api/agent", {
         method: "POST",
-        body: JSON.stringify({ chatId, canvasId: state.canvas.id, prompt }),
+        body: JSON.stringify({ chatId, canvasId: state.canvas.id, prompt, shown }),
       });
       setState(next);
       setPreviewNonce((value) => value + 1);
+      const chat = next.chats.find((item) => item.id === chatId);
+      const last = chat?.messages[chat.messages.length - 1];
       if (next.settings.plugins.flows && seen.length < 2) {
         const from = next.canvas.nodes.find((node) => node.chatId === chatId);
         const edge = from && next.canvas.edges.find((item) => item.from === from.id);
         const target = edge && next.canvas.nodes.find((node) => node.id === edge.to && node.kind === "chat");
-        const chat = next.chats.find((item) => item.id === chatId);
-        const last = chat?.messages[chat.messages.length - 1];
         if (target?.chatId && last?.role === "assistant") {
           reveal({ id: `chat:${target.chatId}`, kind: "chat", chatId: target.chatId });
           await send(target.chatId, `From ${from?.title}:\n\n${last.text}`, [...seen, chatId]);
         }
+      }
+      // Paired windows trade the work back and forth until one says DONE, a person stops it, or the limit is reached.
+      const partner = partnerOf(next.chats, chatId);
+      if (
+        partner &&
+        chat &&
+        last?.role === "assistant" &&
+        !relayStop.current &&
+        handoff < MAX_HOPS &&
+        !endsWithDone(last.text) &&
+        !last.steps.some((step) => step.label === "Stopped")
+      ) {
+        relay = {
+          to: partner.id,
+          prompt: handoffPrompt({ fromTitle: chat.title, fromName: last.by || "Agent", text: last.text, hop: handoff + 1 }),
+          shown: handoffShown({ fromTitle: chat.title, text: last.text }),
+        };
       }
     } catch (err) {
       if (err instanceof RequestError && err.code === "not_signed_in") {
@@ -243,7 +276,40 @@ export function Workspace() {
       }
       setBanner(err instanceof Error ? err.message : "The agent stopped before editing anything.");
     } finally {
-      setBusyChatId(null);
+      setBusyChats((list) => list.filter((id) => id !== chatId));
+    }
+    if (relay) {
+      reveal({ id: `chat:${relay.to}`, kind: "chat", chatId: relay.to });
+      await send(relay.to, relay.prompt, [], handoff + 1, relay.shown);
+    }
+  }
+
+  /** One message to a window and its partner at once, so they work on the project together. */
+  async function sendBoth(chatId: string, prompt: string) {
+    if (!state) return;
+    const mine = state.chats.find((item) => item.id === chatId);
+    const partner = partnerOf(state.chats, chatId);
+    if (!mine || !partner) return void send(chatId, prompt);
+    const name = (chat: typeof mine) => accounts.find((item) => item.id === chat.agent)?.name || "Local worker";
+    relayStop.current = false;
+    reveal({ id: `chat:${partner.id}`, kind: "chat", chatId: partner.id });
+    await Promise.all([
+      send(chatId, togetherPrompt({ prompt, partnerTitle: partner.title, partnerName: name(partner) }), [], MAX_HOPS, prompt),
+      send(partner.id, togetherPrompt({ prompt, partnerTitle: mine.title, partnerName: name(mine) }), [], MAX_HOPS, `${prompt}\n\n(Sent to ${mine.title} too.)`),
+    ]);
+    await load(state.canvas.id).catch(() => undefined);
+  }
+
+  async function setPartner(chatId: string, partnerId: string) {
+    if (!state) return;
+    try {
+      const next = await request<HostState>("/api/chats", {
+        method: "POST",
+        body: JSON.stringify({ chatId, canvasId: state.canvas.id, partner: partnerId }),
+      });
+      setState(next);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not pair those windows.");
     }
   }
 
@@ -314,6 +380,15 @@ export function Workspace() {
     }
   }
 
+  async function stopChat(chatId: string) {
+    relayStop.current = true;
+    try {
+      await request("/api/agent", { method: "DELETE", body: JSON.stringify({ chatId }) });
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not stop that run.");
+    }
+  }
+
   async function passAlong(from: string, to: string) {
     if (!state) return;
     await request("/api/nodes", {
@@ -367,7 +442,7 @@ export function Workspace() {
   }
 
   const accountHooks: AccountHooks | undefined = accountsReady
-    ? { accounts, onAccounts: setAccounts, onUseLocal: (chatId) => void setChatAccount(chatId, "") }
+    ? { accounts, onAccounts: setAccounts, onUseLocal: (chatId) => void setChatAccount(chatId, ""), onStop: (chatId) => void stopChat(chatId), onSendBoth: (chatId, prompt) => void sendBoth(chatId, prompt) }
     : undefined;
   const activeProject = state.projects.find((project) => project.id === activeProjectId) || state.projects[0] || null;
 
@@ -382,6 +457,7 @@ export function Workspace() {
           accounts={accounts}
           ready={accountsReady}
           onChange={(agent) => void setChatAccount(pane.chatId, agent)}
+          onPartner={(partnerId) => void setPartner(pane.chatId, partnerId)}
         />
       ) : (
         <p className="text-[10px] tracking-widest text-muted-foreground uppercase">{paneKind(state, pane)}</p>
@@ -391,7 +467,7 @@ export function Workspace() {
         pane={pane}
         state={state}
         previewNonce={previewNonce}
-        busyChatId={busyChatId}
+        busyChats={busyChats}
         onSend={(chatId, prompt) => void send(chatId, prompt)}
         onTerminal={runTerminal}
         onPass={(from, to) => void passAlong(from, to)}
@@ -512,7 +588,9 @@ export function Workspace() {
                     >
                       <span className="block truncate text-sm">{chat.title}</span>
                       <span className="block truncate text-[11px] text-muted-foreground">
-                        {account ? `${account.name}${account.signedIn ? "" : " · not signed in"}` : "Local worker"}
+                        {account
+                          ? `${account.name}${account.signedIn ? "" : !account.available ? " · desktop app only" : account.installed === false ? " · not installed" : " · not signed in"}`
+                          : "Local worker"}
                       </span>
                     </button>
                   </li>
@@ -801,18 +879,23 @@ function AccountPicker({
   accounts,
   ready,
   onChange,
+  onPartner,
 }: {
   state: HostState;
   chatId: string;
   accounts: AccountPublic[];
   ready: boolean;
   onChange: (agent: string) => void;
+  onPartner: (partnerId: string) => void;
 }) {
+  const partner = partnerOf(state.chats, chatId);
+  const others = state.chats.filter((item) => item.id !== chatId);
   const chat = state.chats.find((item) => item.id === chatId);
   const current = chat?.agent ? accounts.find((account) => account.id === chat.agent) : null;
   const signedIn = chat?.agent ? Boolean(current?.signedIn) : true;
   return (
-    <label className="mt-0.5 inline-flex max-w-full items-center gap-1.5 border border-border bg-background/60 px-1.5 py-0.5 text-[11px]">
+    <div className="mt-0.5 flex flex-wrap items-center gap-1">
+    <label className="inline-flex max-w-full items-center gap-1.5 border border-border bg-background/60 px-1.5 py-0.5 text-[11px]">
       <StatusDot on={signedIn && ready} />
       <span className="shrink-0 text-muted-foreground">Sends to</span>
       <select
@@ -822,17 +905,38 @@ function AccountPicker({
         onChange={(event) => onChange(event.target.value)}
       >
         <option value="">Local worker</option>
-        {accounts.filter((account) => account.id !== "cursor").map((account) => (
-          <option key={account.id} value={account.id}>
-            {account.name}
-            {account.signedIn ? "" : " (not signed in)"}
-          </option>
-        ))}
+        {accounts
+          .filter((account) => account.id !== "cursor" && (account.available || account.id === chat?.agent))
+          .map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.name}
+              {account.available ? (account.signedIn ? "" : account.installed === false ? " (not installed)" : " (not signed in)") : " (desktop app only)"}
+            </option>
+          ))}
         {chat?.agent && !accounts.some((account) => account.id === chat.agent) && (
           <option value={chat.agent}>{chat.agent}</option>
         )}
       </select>
     </label>
+    {others.length > 0 && (
+      <label className="inline-flex max-w-full items-center gap-1.5 border border-border bg-background/60 px-1.5 py-0.5 text-[11px]">
+        <span className="shrink-0 text-muted-foreground">Works with</span>
+        <select
+          aria-label={`Partner for ${chat?.title || "this conversation"}`}
+          className={`min-w-0 max-w-full bg-transparent ${partner ? "text-primary" : "text-foreground"}`}
+          value={partner?.id || ""}
+          onChange={(event) => onPartner(event.target.value)}
+        >
+          <option value="">No one</option>
+          {others.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.title}
+            </option>
+          ))}
+        </select>
+      </label>
+    )}
+    </div>
   );
 }
 
@@ -840,7 +944,7 @@ function PaneBody({
   pane,
   state,
   previewNonce,
-  busyChatId,
+  busyChats,
   onSend,
   onTerminal,
   onPass,
@@ -849,7 +953,7 @@ function PaneBody({
   pane: Pane;
   state: HostState;
   previewNonce: number;
-  busyChatId: string | null;
+  busyChats: string[];
   onSend: (chatId: string, prompt: string) => void;
   onTerminal: (projectId: string, command: string) => Promise<string>;
   onPass: (fromId: string, toId: string) => void;
@@ -862,7 +966,7 @@ function PaneBody({
         node={node}
         state={state}
         previewNonce={previewNonce}
-        busy={busyChatId === pane.chatId}
+        busy={busyChats.includes(pane.chatId)}
         onSend={onSend}
         onTerminal={onTerminal}
         onPass={onPass}
@@ -892,7 +996,7 @@ function PaneBody({
         node={node}
         state={state}
         previewNonce={previewNonce}
-        busy={busyChatId === node.chatId}
+        busy={Boolean(node.chatId && busyChats.includes(node.chatId))}
         onSend={onSend}
         onTerminal={onTerminal}
         onPass={onPass}

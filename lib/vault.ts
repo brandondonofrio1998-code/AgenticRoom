@@ -18,6 +18,7 @@ import type {
 } from "@/lib/types";
 import { HOST_VERSION } from "@/lib/version";
 import { checkUpdates } from "@/lib/updates";
+import { cliAgentsEnabled } from "@/lib/agent/cli";
 import { cliStatus } from "@/lib/terminal";
 
 const DEFAULT_PLUGINS: PluginFlags = {
@@ -345,6 +346,7 @@ export async function readState(canvasId?: string): Promise<HostState> {
     notes: listNotes(),
     update: await checkUpdates(),
     clis: cliStatus(),
+    cliAgents: cliAgentsEnabled(),
   };
 }
 

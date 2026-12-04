@@ -1,6 +1,8 @@
-import { beginSignIn, checkClaude, finishGrokWithCode, chooseModel, launchClaudeLogin, listAccounts, saveKey, signOut } from "@/lib/accounts/connect";
+import { beginSignIn, checkCli, finishGrokWithCode, chooseModel, launchCliLogin, listAccounts, saveKey, signOut } from "@/lib/accounts/connect";
+import { isCliAgent } from "@/lib/agent/cli";
 import { isAgent } from "@/lib/accounts/secrets";
 import { jsonError } from "@/lib/http";
+import { sameOrigin } from "@/lib/origin";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +17,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    if (!sameOrigin(request)) return jsonError(new Error("That request did not come from AgenticRoom."), 403);
     const body = await request.json();
     const action = String(body.action || "");
     const provider = body.provider;
@@ -27,12 +30,14 @@ export async function POST(request: Request) {
       await finishGrokWithCode(String(body.code || ""));
       return Response.json({ message: "Grok is signed in.", accounts: await listAccounts(true) });
     }
-    if (action === "claude-login") {
-      const message = launchClaudeLogin();
+    if (action === "cli-login") {
+      if (!isCliAgent(provider)) throw new Error("That account does not use a command-line sign-in.");
+      const message = launchCliLogin(provider);
       return Response.json({ message, accounts: await listAccounts() });
     }
-    if (action === "claude-check") {
-      await checkClaude();
+    if (action === "cli-check") {
+      if (!isCliAgent(provider)) throw new Error("That account does not use a command-line sign-in.");
+      await checkCli(provider);
       return Response.json({ accounts: await listAccounts(true) });
     }
     if (action === "key") {

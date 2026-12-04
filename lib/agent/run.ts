@@ -1,6 +1,8 @@
 import fs from "fs";
 import path from "path";
 import { accountName, isConnected, replyWithAccount } from "@/lib/accounts/connect";
+import { isCliAgent } from "@/lib/agent/cli";
+import { runCliAgent } from "@/lib/agent/cli-run";
 import { planTurn } from "@/lib/agent/plan";
 import { allowedModelUrl } from "@/lib/providers";
 import { inside } from "@/lib/paths";
@@ -12,7 +14,6 @@ import {
   projectRoot,
   readChat,
   uniqueRelative,
-  vaultRoot,
   writeChat,
   writeText,
 } from "@/lib/vault";
@@ -24,9 +25,16 @@ export async function runAgent(input: {
   chatId: string;
   canvasId: string;
   prompt: string;
+  /** What to show as the message when the prompt carries extra instructions the person did not type. */
+  shown?: string;
   settings: Settings;
 }): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
   const chat = readChat(input.chatId);
+  if (isCliAgent(chat.agent)) {
+    // Claude Code and Codex do the work themselves, in the project folder, and stream into the window.
+    await runCliAgent({ chatId: chat.id, prompt: input.prompt, shown: input.shown });
+    return { chat: readChat(chat.id), canvasId: input.canvasId, changed: [] };
+  }
   if (chat.agent && !isConnected(chat.agent)) {
     throw new NotSignedInError(
       `${accountName(chat.agent)} is not signed in. Sign in from this window, or switch it to the local worker.`,
@@ -137,7 +145,7 @@ export async function runAgent(input: {
       {
         id: nodeId("user"),
         role: "user",
-        text: input.prompt,
+        text: input.shown || input.prompt,
         at: new Date().toISOString(),
         steps: [],
       },
@@ -170,10 +178,9 @@ async function maybeAskProvider(
 ): Promise<string> {
   if (chat.agent && chat.agent !== "cursor") {
     const name = accountName(chat.agent);
-    const cwd = projectFolder || vaultRoot();
     const context = idle ? "" : localReply;
     try {
-      const spoken = await replyWithAccount(chat.agent, prompt, context, cwd);
+      const spoken = await replyWithAccount(chat.agent, prompt, context);
       if (!spoken.connected) {
         throw new NotSignedInError(`${name} is not signed in. Sign in from this window, or switch it to the local worker.`);
       }

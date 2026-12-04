@@ -37,7 +37,9 @@ npm run release        # needs GH_TOKEN; uploads dist/ to a new GitHub release
 - Projects: `projects/<id>/project.json` in the vault. A project with `path` is a folder elsewhere on the computer (added with Choose folder or a typed path); `projectRoot()` resolves either kind. Removing a project never deletes a folder outside the vault.
 - `lib/agent/` holds the local worker. It edits `site/index.html` in a project when there is one; the planner tests use `tests/fixtures/northline.html`.
 - `desktop/preload.cjs` exposes `window.agenticroom.chooseFolder()` to the page; `desktop/main.mjs` answers it with the system folder dialog, only for pages from its own server.
-- `lib/accounts/` holds sign-in and usage for Claude, ChatGPT, Grok, Gemini, Deepseek, Kimi, and Cursor.
+- `lib/relay.ts` holds the hand-off and "work together" prompts (unit tested). Pairing is `chat.partner`, set mutually by `POST /api/chats {partner}`; the relay loop itself runs in `workspace.tsx` `send`, capped by `MAX_HOPS`, stopped by DONE or Stop. `shown` on `/api/agent` is what the window displays when the prompt carries instructions the person did not type.
+- `lib/accounts/` holds sign-in and usage for Claude Code, Codex, ChatGPT, Grok, Gemini, Deepseek, Kimi, and Cursor.
+- `lib/agent/cli.ts` runs Claude Code (`claude -p --output-format stream-json`) and Codex (`codex exec --json`) as child processes and turns their JSON lines into steps and text (`parseClaudeLine`, `parseCodexLine`, both unit tested). The prompt always goes through stdin, never the command line. `lib/agent/cli-run.ts` writes a live assistant message into the chat as events arrive (`live: true`, chat `status: "working"`), keeps the tool's session id in `chat.session` so a follow-up resumes it, and supports stopping (`DELETE /api/agent`). `lib/terminal.ts` finds the tools in the usual install folders, because a desktop app does not get a terminal's PATH.
 - `scripts/` holds the desktop packaging and release steps.
 
 ## Rules
@@ -47,5 +49,6 @@ npm run release        # needs GH_TOKEN; uploads dist/ to a new GitHub release
 - Keys and tokens stay in `accounts.json` in the vault, mode 0600. They are never sent to the browser.
 - Do not commit `data/`, `dist/`, `.next/`, or `node_modules/`.
 - Do not add sample content to `seed/vault`. A new copy starts empty.
+- Claude Code and Codex start programs on the computer, so they run only when `HOST_DESKTOP=1` (set by `desktop/main.mjs` for its server) or `HOST_ALLOW_CLI=1`, and the routes that start them refuse requests whose Origin is another site (`lib/origin.ts`). Elsewhere the account rows read "Desktop app only" and the account menu hides them. Never pass text a person typed as a command-line argument to them.
 - A conversation set to an account that is not signed in must not send: `runAgent` throws `NotSignedInError` (HTTP 409, `code: "not_signed_in"`) instead of answering with the local worker.
 - `npm run pack:desktop` ends with `scripts/smoke-server.mjs`, which copies each packaged server to a temp folder, adds a temp project folder, and runs a sample edit there. It also accepts extra server folders as arguments.
