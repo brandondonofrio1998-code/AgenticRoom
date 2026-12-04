@@ -46,6 +46,8 @@ The left list has an Accounts section:
 
 Each conversation has an account menu under its title. A signed-in model answers in that window, working in the conversation's project folder. If the Grok sign-in page shows a code instead of returning to AgenticRoom, paste the code (or the whole address) into the box under Sign in with Grok.
 
+**Connectors** (the plug button in the header) give Claude Code and Codex tools beyond the project folder, through the Model Context Protocol: GitHub, Obsidian (any folder of notes, no plugin needed), Notion, Brave Search, Context7, Fetch, a browser, Postgres, memory, and any MCP server you add by its command. Switch one on and every Claude Code or Codex window can use it. Tokens stay in the vault (`connectors.json`, readable only by you), reach the tools through their environment, and are never sent back to the page. Test starts the connector and lists its tools. Connectors that run through `npx` need Node.js, and Fetch needs `uv`. Press Ctrl or Cmd K for the command palette.
+
 Settings → Agent still has a local worker, an OpenAI-compatible endpoint (Ollama, or a key for OpenAI, OpenRouter, Groq, xAI, or Gemini), and the older single-reply Claude or Codex CLI path when `HOST_ALLOW_CLI=1`. Setting `HOST_ALLOW_CLI=1` also turns on the Claude Code and Codex windows when you run the web app from source; the desktop app turns them on itself.
 
 ## This phone, and Windows, Mac, and Linux

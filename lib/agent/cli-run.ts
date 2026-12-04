@@ -3,6 +3,7 @@ import { readAccounts } from "@/lib/accounts/secrets";
 import { CLI_NAMES, cliAgentsEnabled, startCli, validSession, type CliAgent, type CliEvent, type CliRun } from "@/lib/agent/cli";
 import type { ChatDoc, ChatMessage, Step } from "@/lib/types";
 import { listProjects, projectRoot, readChat, writeChat } from "@/lib/vault";
+import { prepareMcp, type McpSetup } from "@/lib/connectors/mcp";
 import fs from "fs";
 
 /** Thrown for a problem the person can fix, such as a missing sign-in or folder. */
@@ -136,10 +137,20 @@ export async function runCliAgent(input: { chatId: string; prompt: string }): Pr
     }
   };
 
+  let mcp: McpSetup | null = null;
+  try {
+    mcp = prepareMcp(agent);
+  } catch {
+    // Connectors are optional: a broken connectors file must not stop the agent.
+  }
+  if (mcp?.names.length) steps.push({ label: "Connectors", detail: mcp.names.join(", ") });
+  for (const item of mcp?.skipped || []) steps.push({ label: `${item.name} skipped`, detail: item.reason });
+
   let run: CliRun;
   try {
-    run = startCli(agent, { cwd: folder, prompt: input.prompt, resume }, onEvent);
+    run = startCli(agent, { cwd: folder, prompt: input.prompt, resume, extraArgs: mcp?.args, extraEnv: mcp?.env }, onEvent);
   } catch (error) {
+    mcp?.cleanup();
     paragraphs.push(error instanceof Error ? error.message : `${name} could not start.`);
     steps.push({ label: `${name} did not start`, detail: "" });
     flush(false);
@@ -184,6 +195,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string }): Pr
       // Nothing left to write to.
     }
   } finally {
+    mcp?.cleanup();
     running.delete(chat.id);
   }
 }

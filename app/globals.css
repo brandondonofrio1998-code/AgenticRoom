@@ -266,3 +266,41 @@
     linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
   background-size: 28px 28px;
 }
+/* Finishing touches: calm motion, quiet scrollbars, a clear keyboard focus. */
+::selection {
+  background: color-mix(in oklch, var(--primary) 35%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
+}
+
+button,
+[role="button"],
+a {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
+}
+
+:where(button, a, [role="tab"], select, summary):focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--ring) 70%, transparent);
+  outline-offset: 2px;
+}
+
+[data-slot="dialog-content"] {
+  box-shadow:
+    0 24px 64px rgb(0 0 0 / 0.5),
+    0 0 0 1px color-mix(in oklch, var(--primary) 14%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  [role="button"],
+  a {
+    transition: none;
+  }
+}
