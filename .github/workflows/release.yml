@@ -7,13 +7,15 @@ name: Release
 on:
   push:
     branches: [main]
+  # Pull requests run the same build and checks, without publishing.
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release
+  group: release-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 
 jobs:
@@ -30,7 +32,9 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "v$version is already released; nothing to do."
             echo "needed=false" >> "$GITHUB_OUTPUT"
           else
@@ -79,7 +83,7 @@ jobs:
         run: env -u TMPDIR npm run pack:desktop
 
       - name: Publish the release
-        if: steps.version.outputs.needed == 'true'
+        if: steps.version.outputs.needed == 'true' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TARGET: ${{ github.sha }}
