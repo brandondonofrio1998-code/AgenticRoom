@@ -241,7 +241,8 @@ for (const agent of ["claude", "codex"] as const) {
     const id = `chat-${agent}`;
 
     const first = runCliAgent({ chatId: id, prompt: "Make a file; with $weird `chars`" });
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    // The window is written about every 300 ms; wait for the first step rather than a fixed pause.
+    for (let i = 0; i < 60 && !(readChat(id).messages.at(-1)?.steps.length); i++) await new Promise((resolve) => setTimeout(resolve, 50));
     const midway = readChat(id);
     assert.equal(midway.status, "working", "the window shows it is working while the agent runs");
     const live = midway.messages[midway.messages.length - 1];
