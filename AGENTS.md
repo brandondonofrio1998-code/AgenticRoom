@@ -23,6 +23,8 @@ npm run release        # needs GH_TOKEN; uploads dist/ to a new GitHub release
 
 ## Releases and updates
 
+- Releases publish themselves. `.github/workflows/release.yml` runs on every push to main: when `v<version>` from `package.json` has no release yet, it tests, runs `npm run pack:desktop` (with the packaged-server check), and publishes the release with `release-notes/<version>.md`. To ship: bump the version in `package.json`, `package-lock.json`, and `lib/version.ts`, add the notes file, and merge.
+
 - The version lives in `package.json` and `lib/version.ts`. A test checks that they match. Release tags are `v<version>`.
 - `desktop/updates.mjs` uses electron-updater on Windows, reading `latest.yml` from the release. The Mac builds are unsigned, so they cannot replace themselves; the Mac app offers the matching `.dmg` instead.
 - `lib/updates.ts` powers the in-app Updates dialog from the latest GitHub release.

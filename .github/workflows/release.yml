@@ -1,0 +1,105 @@
+# Publishes an AgenticRoom release whenever main carries a version that has no release yet.
+# Raise "version" in package.json and lib/version.ts, add release-notes/<version>.md, and merge:
+# this builds the Windows and Mac installers, runs the tests and the packaged-server check,
+# and publishes v<version> with the files installed copies update from.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  # Pull requests run the same build and checks, without publishing.
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check whether this version is already released
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$version is already released; nothing to do."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.needed == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Wine and HFS+ tools
+        if: steps.version.outputs.needed == 'true'
+        timeout-minutes: 20
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo -E apt-get install -y --no-install-recommends -o Dpkg::Use-Pty=0 \
+            wine wine64 wine32:i386 hfsprogs cmake zlib1g-dev libbz2-dev libssl-dev liblzma-dev
+          wine --version
+
+      - name: Build libdmg-hfsplus
+        if: steps.version.outputs.needed == 'true'
+        timeout-minutes: 10
+        run: |
+          git clone https://github.com/mozilla/libdmg-hfsplus.git "$RUNNER_TEMP/libdmg"
+          git -C "$RUNNER_TEMP/libdmg" checkout e18579b391950589b9ed16ee630c54ce4319bb29
+          cmake -S "$RUNNER_TEMP/libdmg" -B "$RUNNER_TEMP/libdmg/build"
+          make -C "$RUNNER_TEMP/libdmg/build" -j4
+          echo "HFSPLUS=$RUNNER_TEMP/libdmg/build/hfs/hfsplus" >> "$GITHUB_ENV"
+          echo "DMG=$RUNNER_TEMP/libdmg/build/dmg/dmg" >> "$GITHUB_ENV"
+
+      - name: Download rcodesign
+        if: steps.version.outputs.needed == 'true'
+        timeout-minutes: 5
+        run: |
+          curl -sSLf --retry 3 -o "$RUNNER_TEMP/rcodesign.tgz" \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$RUNNER_TEMP/rcodesign.tgz" -C "$RUNNER_TEMP"
+          echo "RCODESIGN=$RUNNER_TEMP/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        if: steps.version.outputs.needed == 'true'
+        run: npm ci --no-audit --no-fund
+
+      - name: Test
+        if: steps.version.outputs.needed == 'true'
+        run: |
+          npm test
+          npx eslint
+
+      - name: Build the installers and check each packaged server
+        if: steps.version.outputs.needed == 'true'
+        timeout-minutes: 30
+        # Wine 9.0 aborts at start-up when TMPDIR is set.
+        run: env -u TMPDIR npm run pack:desktop
+
+      - name: Publish the release
+        if: steps.version.outputs.needed == 'true' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TARGET: ${{ github.sha }}
+        run: |
+          notes="release-notes/${{ steps.version.outputs.version }}.md"
+          if [ -f "$notes" ]; then npm run release -- "$notes"; else npm run release; fi
