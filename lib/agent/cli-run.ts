@@ -53,7 +53,8 @@ export function settleOrphans(chats: ChatDoc[]): void {
   }
 }
 
-export async function runCliAgent(input: { chatId: string; prompt: string }): Promise<void> {
+/** `shown` is what the window displays as the person's message when the agent is sent more than they typed. */
+export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string }): Promise<void> {
   const chat = readChat(input.chatId);
   const agent = chat.agent as CliAgent;
   const name = CLI_NAMES[agent];
@@ -93,7 +94,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string }): Pr
     status: "working",
     messages: [
       ...chat.messages,
-      { id: `user-${Math.random().toString(36).slice(2, 10)}`, role: "user", text: input.prompt, at: now(), steps: [] },
+      { id: `user-${Math.random().toString(36).slice(2, 10)}`, role: "user", text: input.shown || input.prompt, at: now(), steps: [] },
       answer,
     ],
   });

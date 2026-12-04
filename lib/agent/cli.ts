@@ -338,20 +338,34 @@ export function runTool(
   });
 }
 
-/** Starts a tool's own sign-in (it opens the browser) and lets it finish on its own. */
-export function launchLogin(agent: CliAgent): boolean {
+/**
+ * Starts a tool's own sign-in (it opens the browser) and reports when it ends, so the app can
+ * check the result without the person pressing anything. Null when the tool is not installed.
+ */
+export function launchLogin(agent: CliAgent, timeoutMs = 5 * 60 * 1000): { exited: Promise<void>; cancel: () => void } | null {
   const found = findCommand(agent);
-  if (!found) return false;
+  if (!found) return null;
   const spec = launchSpec(found, agent === "claude" ? ["auth", "login"] : ["login"]);
   const child = spawn(spec.command, spec.args, {
     env: childEnv() as NodeJS.ProcessEnv,
-    detached: true,
     shell: false,
     windowsHide: false,
     windowsVerbatimArguments: spec.verbatim,
     stdio: "ignore",
   });
-  child.on("error", () => undefined);
-  child.unref();
-  return true;
+  const cancel = () => {
+    if (child.exitCode === null && !child.killed) child.kill();
+  };
+  const timer = setTimeout(cancel, timeoutMs);
+  const exited = new Promise<void>((resolve) => {
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.on("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+  return { exited, cancel };
 }

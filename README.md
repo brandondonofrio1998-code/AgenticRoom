@@ -44,6 +44,10 @@ The left list has an Accounts section:
 - **Gemini, Deepseek, and Kimi** take an API key kept in the vault. Deepseek and Kimi show the account balance. Gemini does not report a remaining percent.
 - **Cursor** keeps its usage inside Cursor. AgenticRoom cannot sign into that subscription.
 
+Sign in to Claude Code or Codex with the account row's button (Sign in with Claude / Sign in to Codex). It opens the tool's own browser login, and the row updates by itself when you finish. Anthropic does not let other apps use a Claude account's login directly, so Claude always goes through Claude Code.
+
+**Working together.** A window's "Works with" menu pairs it with another window. After one of them answers, it hands its answer to the other, which checks the work and does its part, for up to four hand-offs. An agent ends the exchange by replying DONE, and Stop ends it at once. The Both button sends one message to the pair at the same moment, with a note that they share the folder so they split the work and re-read files before editing. Pair a Claude Code window with a Codex window to have Claude and ChatGPT work on the same project. The ChatGPT account row alone only chats and cannot edit files.
+
 Each conversation has an account menu under its title. A signed-in model answers in that window, working in the conversation's project folder. If the Grok sign-in page shows a code instead of returning to AgenticRoom, paste the code (or the whole address) into the box under Sign in with Grok.
 
 **Connectors** (the plug button in the header) give Claude Code and Codex tools beyond the project folder, through the Model Context Protocol: GitHub, Obsidian (any folder of notes, no plugin needed), Notion, Brave Search, Context7, Fetch, a browser, Postgres, memory, and any MCP server you add by its command. Switch one on and every Claude Code or Codex window can use it. Tokens stay in the vault (`connectors.json`, readable only by you), reach the tools through their environment, and are never sent back to the page. Test starts the connector and lists its tools. Connectors that run through `npx` need Node.js, and Fetch needs `uv`. Press Ctrl or Cmd K for the command palette.
@@ -81,7 +85,7 @@ The installed app checks [GitHub Releases](https://github.com/brandondonofrio199
 
 Your vault is not touched by an update.
 
-To publish a release, raise `version` in `package.json` and `lib/version.ts`, run `npm run pack:desktop`, then run `GH_TOKEN=<token with release access> npm run release`. Installed copies pick it up on their next check.
+To publish a release, raise `version` in `package.json` and `lib/version.ts`, add `release-notes/<version>.md`, and merge to main. The Release workflow in GitHub Actions builds the installers, tests them, and publishes the release; installed copies pick it up on their next check. To publish by hand instead, run `npm run pack:desktop`, then `GH_TOKEN=<token with release access> npm run release release-notes/<version>.md`.
 
 On Linux, the Windows installer step needs Wine, including 32-bit Wine, because the setup program is a 32-bit NSIS executable. The disk images need `mkfs.hfsplus` from hfsprogs, plus the `hfsplus` and `dmg` tools from [libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus), with `HFSPLUS` and `DMG` set to those two binaries, and `rcodesign` from [apple-codesign](https://github.com/indygreg/apple-platform-rs/releases) (or `RCODESIGN`) for the ad-hoc signature. On a Mac, `npm run pack:desktop` builds the disk images directly.
 

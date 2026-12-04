@@ -51,7 +51,13 @@ if (existing.status !== 404) {
 const body = notesFile ? fs.readFileSync(notesFile, "utf8") : `AgenticRoom ${version}`;
 const created = await call(`${api}/releases`, {
   method: "POST",
-  body: JSON.stringify({ tag_name: tag, name: `AgenticRoom ${version}`, body, draft: true }),
+  body: JSON.stringify({
+    tag_name: tag,
+    name: `AgenticRoom ${version}`,
+    body,
+    draft: true,
+    ...(process.env.RELEASE_TARGET ? { target_commitish: process.env.RELEASE_TARGET } : {}),
+  }),
 });
 const release = await created.json();
 

@@ -25,12 +25,14 @@ export async function runAgent(input: {
   chatId: string;
   canvasId: string;
   prompt: string;
+  /** What to show as the message when the prompt carries extra instructions the person did not type. */
+  shown?: string;
   settings: Settings;
 }): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
   const chat = readChat(input.chatId);
   if (isCliAgent(chat.agent)) {
     // Claude Code and Codex do the work themselves, in the project folder, and stream into the window.
-    await runCliAgent({ chatId: chat.id, prompt: input.prompt });
+    await runCliAgent({ chatId: chat.id, prompt: input.prompt, shown: input.shown });
     return { chat: readChat(chat.id), canvasId: input.canvasId, changed: [] };
   }
   if (chat.agent && !isConnected(chat.agent)) {
@@ -143,7 +145,7 @@ export async function runAgent(input: {
       {
         id: nodeId("user"),
         role: "user",
-        text: input.prompt,
+        text: input.shown || input.prompt,
         at: new Date().toISOString(),
         steps: [],
       },

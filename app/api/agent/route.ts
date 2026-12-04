@@ -17,6 +17,7 @@ export async function POST(request: Request) {
       chatId: String(body.chatId || ""),
       canvasId: String(body.canvasId || ""),
       prompt,
+      shown: typeof body.shown === "string" ? body.shown.slice(0, 4000) : undefined,
       settings: readSettings(),
     });
     return Response.json(await readState(String(body.canvasId || "")));
