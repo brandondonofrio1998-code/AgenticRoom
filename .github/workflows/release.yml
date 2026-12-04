@@ -47,25 +47,37 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install packaging tools
+      - name: Install Wine and HFS+ tools
         if: steps.version.outputs.needed == 'true'
+        timeout-minutes: 20
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+          sudo apt-get update
+          sudo -E apt-get install -y --no-install-recommends -o Dpkg::Use-Pty=0 \
             wine wine64 wine32:i386 hfsprogs cmake zlib1g-dev libbz2-dev libssl-dev liblzma-dev
-          git clone -q https://github.com/mozilla/libdmg-hfsplus.git "$RUNNER_TEMP/libdmg"
-          git -C "$RUNNER_TEMP/libdmg" checkout -q e18579b391950589b9ed16ee630c54ce4319bb29
-          cmake -S "$RUNNER_TEMP/libdmg" -B "$RUNNER_TEMP/libdmg/build" >/dev/null
-          make -C "$RUNNER_TEMP/libdmg/build" -j4 >/dev/null
-          curl -sSLf -o "$RUNNER_TEMP/rcodesign.tgz" \
+          wine --version
+
+      - name: Build libdmg-hfsplus
+        if: steps.version.outputs.needed == 'true'
+        timeout-minutes: 10
+        run: |
+          git clone https://github.com/mozilla/libdmg-hfsplus.git "$RUNNER_TEMP/libdmg"
+          git -C "$RUNNER_TEMP/libdmg" checkout e18579b391950589b9ed16ee630c54ce4319bb29
+          cmake -S "$RUNNER_TEMP/libdmg" -B "$RUNNER_TEMP/libdmg/build"
+          make -C "$RUNNER_TEMP/libdmg/build" -j4
+          echo "HFSPLUS=$RUNNER_TEMP/libdmg/build/hfs/hfsplus" >> "$GITHUB_ENV"
+          echo "DMG=$RUNNER_TEMP/libdmg/build/dmg/dmg" >> "$GITHUB_ENV"
+
+      - name: Download rcodesign
+        if: steps.version.outputs.needed == 'true'
+        timeout-minutes: 5
+        run: |
+          curl -sSLf --retry 3 -o "$RUNNER_TEMP/rcodesign.tgz" \
             "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz"
           tar -xzf "$RUNNER_TEMP/rcodesign.tgz" -C "$RUNNER_TEMP"
-          {
-            echo "HFSPLUS=$RUNNER_TEMP/libdmg/build/hfs/hfsplus"
-            echo "DMG=$RUNNER_TEMP/libdmg/build/dmg/dmg"
-            echo "RCODESIGN=$RUNNER_TEMP/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign"
-          } >> "$GITHUB_ENV"
+          echo "RCODESIGN=$RUNNER_TEMP/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         if: steps.version.outputs.needed == 'true'
@@ -79,6 +91,7 @@ jobs:
 
       - name: Build the installers and check each packaged server
         if: steps.version.outputs.needed == 'true'
+        timeout-minutes: 30
         # Wine 9.0 aborts at start-up when TMPDIR is set.
         run: env -u TMPDIR npm run pack:desktop
 
