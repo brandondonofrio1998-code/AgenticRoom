@@ -159,6 +159,24 @@ test("answers from the page without writing", () => {
   assert.match(plan.reply, /\$8 a month/);
 });
 
+test("a how-question never opens windows, notes or cards", () => {
+  for (const prompt of [
+    "How do I add a new agent?",
+    "how can I start another chat window",
+    "What is the way to make a card?",
+    "Is it possible to open a new agent for this?",
+    "How do I write a note?",
+  ]) {
+    const plan = planTurn({ prompt, projectName: "Northline", html: page, htmlRelativePath: htmlPath });
+    assert.equal(plan.newAgent, undefined, prompt);
+    assert.equal(plan.card, undefined, prompt);
+    assert.equal(plan.note, undefined, prompt);
+    assert.equal(plan.writes.length, 0, prompt);
+  }
+  const order = planTurn({ prompt: "Add a new agent called Reviewer", projectName: "Northline", html: page, htmlRelativePath: htmlPath });
+  assert.equal(order.newAgent?.title, "Reviewer");
+});
+
 test("changes the hero headline", () => {
   const plan = planTurn({
     prompt: "Change the hero headline to Keep the trail close.",

@@ -194,6 +194,23 @@ export function writeChat(chat: ChatDoc): void {
   writeJson(`chats/${safeId(chat.id)}.json`, chat);
 }
 
+/** Deletes a conversation, its cards on every canvas, the flows through them, and any pairing with it. */
+export function removeChat(id: string): void {
+  const chat = readChat(id);
+  for (const other of listChats()) {
+    if (other.id !== chat.id && other.partner === chat.id) writeChat({ ...other, partner: undefined });
+  }
+  for (const { id: canvasId } of listCanvases()) {
+    const canvas = readCanvas(canvasId);
+    const gone = new Set(canvas.nodes.filter((node) => node.kind === "chat" && node.chatId === chat.id).map((node) => node.id));
+    if (gone.size === 0) continue;
+    canvas.nodes = canvas.nodes.filter((node) => !gone.has(node.id));
+    canvas.edges = canvas.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to));
+    writeJson(`canvases/${canvas.id}.json`, canvas);
+  }
+  fs.rmSync(inside(ensureVault(), `chats/${safeId(chat.id)}.json`), { force: true });
+}
+
 export function listProjects(): ProjectDoc[] {
   const root = inside(ensureVault(), "projects");
   if (!fs.existsSync(root)) return [];

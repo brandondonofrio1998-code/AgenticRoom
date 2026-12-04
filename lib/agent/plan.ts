@@ -93,6 +93,10 @@ export function planTurn(input: {
     };
   }
 
+  // "How do I add an agent?" is a question, not an order. Only a command may open windows,
+  // make notes or cards, or edit the page. Questions fall through to the model, or to a hint.
+  if (isHowQuestion(prompt)) return aware(input.projectName, slots, capabilities(input.projectName, Boolean(input.html)));
+
   if (/\b(card|tracker|dashboard|countdown|widget)\b/i.test(prompt)) {
     return cardPlan(prompt, slots);
   }
@@ -176,10 +180,23 @@ export function planTurn(input: {
     };
   }
 
-  const can = input.html
-    ? `I can change the ${input.projectName} page, make a card, write a note, or start another agent.`
+  return aware(input.projectName, slots, capabilities(input.projectName, Boolean(input.html)));
+}
+
+function capabilities(projectName: string, hasPage: boolean): string {
+  return hasPage
+    ? `I can change the ${projectName} page, make a card, write a note, or start another agent.`
     : "The local worker can write a note, make a card, start another agent, or run ls, git status, or npm test in the project. Pick a signed-in account in this window's header for a model to answer.";
-  return aware(input.projectName, slots, can);
+}
+
+/** True for "how do I…", "what does…", "why…" and similar: asking about something, not asking for it. */
+export function isHowQuestion(prompt: string): boolean {
+  const text = prompt.trim().toLowerCase();
+  return (
+    /^(how|what|whats|what's|why|where|which|who|when)\b/.test(text) ||
+    /\bhow\s+(do|does|can|could|would|should|to|did|is|are)\b/.test(text) ||
+    /\b(is it possible|is there a way|any way|explain how|tell me how|show me how)\b/.test(text)
+  );
 }
 
 function cardPlan(prompt: string, slots: Record<string, string>): Plan {

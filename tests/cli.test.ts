@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { forgetCliState, launchCliLogin, listAccounts } from "../lib/accounts/connect";
-import { POST as chatsPost } from "../app/api/chats/route";
+import { DELETE as chatsDelete, POST as chatsPost } from "../app/api/chats/route";
 import { MAX_HOPS, endsWithDone, handoffPrompt, partnerOf, togetherPrompt } from "../lib/relay";
 import { presentAccounts } from "../lib/accounts/present";
 import { cliAgentsEnabled, cliArgs, parseClaudeLine, parseCodexLine, validSession } from "../lib/agent/cli";
@@ -12,7 +12,7 @@ import { CliAgentError, runCliAgent, settleOrphans, stopCliAgent } from "../lib/
 import { sameOrigin } from "../lib/origin";
 import { childEnv, findCommand, launchSpec, searchDirs } from "../lib/terminal";
 import type { ChatDoc } from "../lib/types";
-import { addProject, listChats, readChat, resetVault, writeChat } from "../lib/vault";
+import { addProject, listChats, readCanvas, readChat, resetVault, writeCanvas, writeChat } from "../lib/vault";
 
 const cwd = "/work/app";
 const posix = process.platform !== "win32";
@@ -417,4 +417,37 @@ test("the window shows what the person typed while the agent gets the hand-off i
   assert.equal(readChat("chat-codex").messages[0].text, "From A:\n\nwork");
   assert.match(calls(log)[0].input, /Same folder rules/);
   teardown(bin);
+});
+
+test("renaming a chat window saves the new name and rejects an empty one", async () => {
+  setup("claude");
+  writeChat({ id: "r1", title: "Old name", projectId: null, status: "idle", messages: [] });
+  const rename = (title: string) =>
+    chatsPost(new Request("http://127.0.0.1:3847/api/chats", { method: "POST", headers: { host: "127.0.0.1:3847" }, body: JSON.stringify({ chatId: "r1", canvasId: "workspace", title }) }));
+  assert.equal((await rename("  Release   helper ")).status, 200);
+  assert.equal(readChat("r1").title, "Release helper");
+  assert.equal((await rename("   ")).status, 400);
+  assert.equal(readChat("r1").title, "Release helper");
+  for (const key of ["HOST_VAULT", "STANDIN_LOG", "PORT", "HOST_DESKTOP"]) delete process.env[key];
+});
+
+test("deleting a chat removes it, its canvas card, its flows, and the pairing", async () => {
+  setup("claude");
+  for (const id of ["d1", "d2"]) writeChat({ id, title: id, projectId: null, status: "idle", messages: [] });
+  writeChat({ ...readChat("d2"), partner: "d1" });
+  const canvas = readCanvas("workspace");
+  canvas.nodes.push({ id: "node-d1", kind: "chat", title: "d1", x: 0, y: 0, w: 300, h: 300, z: 1, chatId: "d1" });
+  canvas.nodes.push({ id: "node-d2", kind: "chat", title: "d2", x: 0, y: 0, w: 300, h: 300, z: 2, chatId: "d2" });
+  canvas.edges.push({ id: "edge-1", from: "node-d1", to: "node-d2" });
+  writeCanvas(canvas);
+  const del = (chatId: string) =>
+    chatsDelete(new Request("http://127.0.0.1:3847/api/chats", { method: "DELETE", headers: { host: "127.0.0.1:3847" }, body: JSON.stringify({ chatId, canvasId: "workspace" }) }));
+  assert.equal((await del("d1")).status, 200);
+  assert.equal(listChats().some((chat) => chat.id === "d1"), false);
+  assert.equal(readChat("d2").partner, undefined);
+  const after = readCanvas("workspace");
+  assert.equal(after.nodes.some((node) => node.chatId === "d1"), false);
+  assert.equal(after.edges.length, 0);
+  assert.equal((await del("d1")).status >= 400, true, "already gone");
+  for (const key of ["HOST_VAULT", "STANDIN_LOG", "PORT", "HOST_DESKTOP"]) delete process.env[key];
 });

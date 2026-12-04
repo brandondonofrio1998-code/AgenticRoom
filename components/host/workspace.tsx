@@ -41,7 +41,7 @@ import { AccountsSection, StatusDot } from "@/components/host/accounts";
 import { ConnectorsDialog, useConnectors } from "@/components/host/connectors";
 import { CommandPalette, type PaletteItem } from "@/components/host/palette";
 import { AddProjectDialog } from "@/components/host/add-project";
-import { Desk, type DeskWindow, type WindowLayout } from "@/components/host/desk";
+import { ConfirmDelete, Desk, WindowTitle, type DeskWindow, type WindowLayout } from "@/components/host/desk";
 import { NodeBody, type AccountHooks } from "@/components/host/nodes";
 import { MAX_HOPS, endsWithDone, handoffPrompt, handoffShown, partnerOf, togetherPrompt } from "@/lib/relay";
 import { SettingsDialog, UpdateDialog } from "@/components/host/settings-dialog";
@@ -325,6 +325,58 @@ export function Workspace() {
     }
   }
 
+  async function deletePane(id: string) {
+    if (!state) return;
+    const pane = panes.find((item) => item.id === id);
+    if (!pane) return;
+    if (pane.kind === "chat") return deleteChat(pane.chatId);
+    if (pane.kind !== "node") return;
+    try {
+      await request("/api/nodes", { method: "DELETE", body: JSON.stringify({ canvasId: state.canvas.id, nodeId: pane.nodeId }) });
+      closePane(id);
+      await load(state.canvas.id);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not delete that window.");
+    }
+  }
+
+  async function deleteChat(chatId: string) {
+    if (!state) return;
+    try {
+      const next = await request<HostState>("/api/chats", {
+        method: "DELETE",
+        body: JSON.stringify({ chatId, canvasId: state.canvas.id }),
+      });
+      closePane(`chat:${chatId}`);
+      setState(next);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not delete that conversation.");
+    }
+  }
+
+  async function renamePane(id: string, title: string) {
+    if (!state) return;
+    const pane = panes.find((item) => item.id === id);
+    if (!pane) return;
+    try {
+      if (pane.kind === "chat") {
+        const next = await request<HostState>("/api/chats", {
+          method: "POST",
+          body: JSON.stringify({ chatId: pane.chatId, canvasId: state.canvas.id, title }),
+        });
+        setState(next);
+      } else if (pane.kind === "node") {
+        await request("/api/nodes", {
+          method: "PATCH",
+          body: JSON.stringify({ canvasId: state.canvas.id, nodeId: pane.nodeId, title }),
+        });
+        await load(state.canvas.id);
+      }
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not rename that window.");
+    }
+  }
+
   async function addNode(kind: string, title?: string) {
     if (!state) return;
     const projectId = state.projects.some((project) => project.id === activeProjectId)
@@ -461,6 +513,8 @@ export function Workspace() {
   const windows: DeskWindow[] = visible.map((pane) => ({
     id: pane.id,
     title: paneTitle(state, pane),
+    renamable: pane.kind === "chat" || pane.kind === "node",
+    deletable: pane.kind === "chat" || pane.kind === "node",
     subtitle:
       pane.kind === "chat" ? (
         <AccountPicker
@@ -601,10 +655,10 @@ export function Workspace() {
                 const open = visible.some((pane) => pane.kind === "chat" && pane.chatId === chat.id);
                 const account = chat.agent ? accounts.find((item) => item.id === chat.agent) : null;
                 return (
-                  <li key={chat.id}>
+                  <li key={chat.id} className="group flex items-center">
                     <button
                       type="button"
-                      className={`w-full border-l-2 px-2 py-1.5 text-left ${
+                      className={`min-w-0 flex-1 border-l-2 px-2 py-1.5 text-left ${
                         open ? "border-primary bg-primary/10 text-primary" : "border-transparent hover:bg-muted"
                       }`}
                       onClick={() => {
@@ -619,6 +673,7 @@ export function Workspace() {
                           : "Local worker"}
                       </span>
                     </button>
+                    <ConfirmDelete label={`Delete ${chat.title}`} onConfirm={() => void deleteChat(chat.id)} className="shrink-0" />
                   </li>
                 );
               })}
@@ -818,10 +873,7 @@ export function Workspace() {
             {mobileWindow ? (
               <section id={`pane-${mobileWindow.id}`} aria-label={mobileWindow.title} className="flex min-h-0 flex-1 flex-col bg-card">
                 <header className="flex items-center gap-2 border-b bg-primary/10 px-3 py-1.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-heading text-lg leading-tight text-primary">{mobileWindow.title}</p>
-                    {mobileWindow.subtitle}
-                  </div>
+                  <WindowTitle win={mobileWindow} onRename={(id, title) => void renamePane(id, title)} onDelete={(id) => void deletePane(id)} />
                   <Button variant="ghost" size="icon-xs" aria-label={`Close ${mobileWindow.title}`} onClick={() => closePane(mobileWindow.id)}>
                     <X />
                   </Button>
@@ -842,6 +894,8 @@ export function Workspace() {
             onLayout={saveLayout}
             onFocus={focus}
             onClose={closePane}
+            onRename={(id, title) => void renamePane(id, title)}
+            onDelete={(id) => void deletePane(id)}
             onBounds={(next) => {
               bounds.current = next;
             }}

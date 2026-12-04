@@ -82,6 +82,22 @@ export async function POST(request: Request) {
   }
 }
 
+export async function PATCH(request: Request) {
+  try {
+    const body = await request.json();
+    const title = String(body.title ?? "").replace(/\s+/g, " ").trim().slice(0, 48);
+    if (!title) throw new Error("Give the window a name.");
+    const canvas = readCanvas(String(body.canvasId || ""));
+    const node = canvas.nodes.find((item) => item.id === String(body.nodeId || ""));
+    if (!node) throw new Error("That window is not on this canvas.");
+    node.title = title;
+    writeJson(`canvases/${canvas.id}.json`, canvas);
+    return Response.json({ canvas });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
+
 export async function DELETE(request: Request) {
   try {
     const body = await request.json();
