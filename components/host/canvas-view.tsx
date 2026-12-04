@@ -16,7 +16,6 @@ export function CanvasView({
   onChange,
   onSend,
   onTerminal,
-  onPass,
   onRemove,
 }: {
   state: HostState;
@@ -28,7 +27,6 @@ export function CanvasView({
   onChange: (canvas: CanvasDoc) => void;
   onSend: (chatId: string, prompt: string) => void;
   onTerminal: (projectId: string, command: string) => Promise<string>;
-  onPass: (fromId: string, toId: string) => void;
   onRemove: (id: string) => void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -158,7 +156,6 @@ export function CanvasView({
                   busy={busyChatId === node.chatId}
                   onSend={onSend}
                   onTerminal={onTerminal}
-                  onPass={onPass}
                 />
               </div>
             </article>

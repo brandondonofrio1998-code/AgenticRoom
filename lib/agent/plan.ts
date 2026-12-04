@@ -15,7 +15,6 @@ export type Plan = {
   writes: Write[];
   note?: { file: string; title: string; markdown: string };
   card?: { file: string; title: string; html: string };
-  newAgent?: { title: string };
   terminal?: string;
   /** True when the local worker had nothing to do, so a signed-in model's answer can stand alone. */
   idle?: boolean;
@@ -63,25 +62,6 @@ export function planTurn(input: {
     };
   }
 
-  if (/^from\s+\S+/i.test(prompt) && input.html && input.htmlRelativePath) {
-    const body = prompt.replace(/^from\s+[^\n:]+:?\s*/i, "").trim();
-    const line = body.split("\n").map((part) => part.trim()).find(Boolean) || "Passed work";
-    const short = line.slice(0, 180);
-    return {
-      steps: [
-        { label: "Read the handoff", detail: short.slice(0, 90) },
-        { label: "Update the changelog", detail: input.htmlRelativePath },
-      ],
-      reply: `Logged it in the changelog: “${short}”`,
-      writes: [
-        {
-          relativePath: input.htmlRelativePath,
-          contents: setSlot(input.html, "changelog-body", short),
-        },
-      ],
-    };
-  }
-
   const asksToChange = /\b(change|set|make|add|swap|update|write|replace)\b/i.test(prompt);
   if (!asksToChange && input.html && /^(what|where|who|why|how|summarize|explain|show)\b/i.test(prompt)) {
     const hero = slots["hero-title"] || "an empty headline";
@@ -116,16 +96,6 @@ export function planTurn(input: {
         title,
         markdown: `# ${title}\n\n${prompt}\n`,
       },
-    };
-  }
-
-  if (/\b(agent|chat)\b/i.test(prompt) && /\b(add|new|start|open|make)\b/i.test(prompt)) {
-    const title = titled(prompt) || "New agent";
-    return {
-      steps: [{ label: "Open an agent", detail: title }],
-      reply: `${title} is on the canvas, aimed at ${input.projectName}.`,
-      writes: [],
-      newAgent: { title },
     };
   }
 
@@ -185,8 +155,8 @@ export function planTurn(input: {
 
 function capabilities(projectName: string, hasPage: boolean): string {
   return hasPage
-    ? `I can change the ${projectName} page, make a card, write a note, or start another agent.`
-    : "The local worker can write a note, make a card, start another agent, or run ls, git status, or npm test in the project. Pick a signed-in account in this window's header for a model to answer.";
+    ? `I can change the ${projectName} page, make a card, write a note.`
+    : "The local worker can write a note, make a card, or run ls, git status, or npm test in the project. Pick a signed-in account in this window's header for a model to answer.";
 }
 
 /** True for "how do I…", "what does…", "why…" and similar: asking about something, not asking for it. */

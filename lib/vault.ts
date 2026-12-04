@@ -12,6 +12,7 @@ import type {
   ProjectDoc,
   ProjectFile,
   ProviderId,
+  RoomDoc,
   Settings,
   SettingsPublic,
   ThemeId,
@@ -194,7 +195,28 @@ export function writeChat(chat: ChatDoc): void {
   writeJson(`chats/${safeId(chat.id)}.json`, chat);
 }
 
-/** Deletes a conversation, its cards on every canvas, the flows through them, and any pairing with it. */
+export function listRooms(): RoomDoc[] {
+  const dir = inside(ensureVault(), "rooms");
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => readJson<RoomDoc>(`rooms/${name}`));
+}
+
+export function readRoom(id: string): RoomDoc {
+  return readJson<RoomDoc>(`rooms/${safeId(id)}.json`);
+}
+
+export function writeRoom(room: RoomDoc): void {
+  writeJson(`rooms/${safeId(room.id)}.json`, room);
+}
+
+export function removeRoom(id: string): void {
+  fs.rmSync(inside(ensureVault(), `rooms/${safeId(id)}.json`), { force: true });
+}
+
+/** Deletes an agent window, its cards on every canvas, the flows through them, and any pairing with it. */
 export function removeChat(id: string): void {
   const chat = readChat(id);
   for (const other of listChats()) {
@@ -207,6 +229,9 @@ export function removeChat(id: string): void {
     canvas.nodes = canvas.nodes.filter((node) => !gone.has(node.id));
     canvas.edges = canvas.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to));
     writeJson(`canvases/${canvas.id}.json`, canvas);
+  }
+  for (const room of listRooms()) {
+    if (room.members.includes(chat.id)) writeRoom({ ...room, members: room.members.filter((member) => member !== chat.id) });
   }
   fs.rmSync(inside(ensureVault(), `chats/${safeId(chat.id)}.json`), { force: true });
 }
@@ -361,6 +386,7 @@ export async function readState(canvasId?: string): Promise<HostState> {
     canvases,
     canvas,
     chats: listChats(),
+    rooms: listRooms(),
     projects,
     projectFiles: projects.flatMap(projectFiles),
     notes: listNotes(),

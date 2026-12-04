@@ -5,7 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { forgetCliState, launchCliLogin, listAccounts } from "../lib/accounts/connect";
 import { DELETE as chatsDelete, POST as chatsPost } from "../app/api/chats/route";
-import { MAX_HOPS, endsWithDone, handoffPrompt, partnerOf, togetherPrompt } from "../lib/relay";
+import { POST as roomsPost } from "../app/api/rooms/route";
+import { roomPrompt, transcriptText } from "../lib/rooms";
 import { presentAccounts } from "../lib/accounts/present";
 import { cliAgentsEnabled, cliArgs, parseClaudeLine, parseCodexLine, validSession } from "../lib/agent/cli";
 import { CliAgentError, runCliAgent, settleOrphans, stopCliAgent } from "../lib/agent/cli-run";
@@ -367,49 +368,6 @@ test("a sign-in finishes on its own and the row updates without pressing anythin
   teardown(bin);
 });
 
-test("paired windows hand work back and forth, and agree when to stop", () => {
-  const text = handoffPrompt({ fromTitle: "Claude window", fromName: "Claude Code", text: "  Built the form.  ", hop: 1 });
-  assert.match(text, /^From Claude window \(Claude Code\):\n\nBuilt the form\./);
-  assert.match(text, /same project folder at the same time/);
-  assert.match(text, /end your reply with the single word DONE/);
-  assert.match(handoffPrompt({ fromTitle: "a", fromName: "b", text: "x", hop: MAX_HOPS }), /last hand-off/);
-  const both = togetherPrompt({ prompt: "Build a login page", partnerTitle: "Codex window", partnerName: "Codex" });
-  assert.match(both, /^Build a login page/);
-  assert.match(both, /Codex window \(Codex\) got this same request/);
-  assert.equal(endsWithDone("All finished. DONE"), true);
-  assert.equal(endsWithDone("done."), false);
-  assert.equal(endsWithDone("I am DONE with the form but not the tests"), false);
-
-  const chats = [
-    { id: "a", partner: "b" },
-    { id: "b", partner: "a" },
-    { id: "c", partner: "a" },
-    { id: "d" },
-  ] as ChatDoc[];
-  assert.equal(partnerOf(chats, "a")?.id, "b");
-  assert.equal(partnerOf(chats, "c"), null, "a one-sided link is not a pair");
-  assert.equal(partnerOf(chats, "d"), null);
-});
-
-test("pairing is mutual, re-pairing moves it, and ending it clears both", async () => {
-  setup("claude");
-  for (const id of ["p1", "p2", "p3"]) writeChat({ id, title: id, projectId: null, status: "idle", messages: [] });
-  const pair = (chatId: string, partner: string | null) =>
-    chatsPost(new Request("http://127.0.0.1:3847/api/chats", { method: "POST", headers: { host: "127.0.0.1:3847" }, body: JSON.stringify({ chatId, canvasId: "workspace", partner }) }));
-  assert.equal((await pair("p1", "p2")).status, 200);
-  assert.equal(readChat("p1").partner, "p2");
-  assert.equal(readChat("p2").partner, "p1");
-  await pair("p3", "p2");
-  assert.equal(readChat("p1").partner, undefined, "p2 moved to p3, so p1 is free");
-  assert.equal(readChat("p2").partner, "p3");
-  assert.equal(readChat("p3").partner, "p2");
-  assert.equal((await pair("p3", "p3")).status, 400);
-  await pair("p2", null);
-  assert.equal(readChat("p2").partner, undefined);
-  assert.equal(readChat("p3").partner, undefined);
-  for (const key of ["HOST_VAULT", "STANDIN_LOG", "PORT", "HOST_DESKTOP"]) delete process.env[key];
-});
-
 test("the window shows what the person typed while the agent gets the hand-off instructions", { skip: !posix }, async () => {
   const { bin, log } = setup("codex");
   standIn(bin, "codex");
@@ -450,4 +408,55 @@ test("deleting a chat removes it, its canvas card, its flows, and the pairing", 
   assert.equal(after.edges.length, 0);
   assert.equal((await del("d1")).status >= 400, true, "already gone");
   for (const key of ["HOST_VAULT", "STANDIN_LOG", "PORT", "HOST_DESKTOP"]) delete process.env[key];
+});
+
+test("a conversation prompt names the room, the others, the folder, and what was said", () => {
+  const messages = [
+    { id: "1", role: "user" as const, text: "Is the pricing page done?", at: "" },
+    { id: "2", role: "agent" as const, text: "Almost, the footer is missing.", at: "", title: "Builder", by: "Claude Code" },
+  ];
+  const prompt = roomPrompt({
+    room: { title: "Pricing review", messages },
+    me: { chatId: "b", title: "Reviewer", account: "Codex" },
+    others: [{ chatId: "a", title: "Builder", account: "Claude Code" }],
+    project: { name: "Northline", folder: "/work/northline" },
+    canWork: true,
+  });
+  assert.match(prompt, /You are Reviewer \(Codex\)/);
+  assert.match(prompt, /"Pricing review"/);
+  assert.match(prompt, /Builder \(Claude Code\)/);
+  assert.match(prompt, /\/work\/northline/);
+  assert.match(prompt, /Never ask the person for a screenshot/);
+  assert.match(prompt, /Person: Is the pricing page done\?/);
+  assert.match(prompt, /Builder \(Claude Code\): Almost/);
+  const chatOnly = roomPrompt({ room: { title: "r", messages }, me: { chatId: "b", title: "Chat", account: "ChatGPT" }, others: [], project: { name: "N", folder: null }, canWork: false });
+  assert.match(chatOnly, /cannot open files/);
+  assert.match(chatOnly, /nobody else yet/);
+  assert.match(transcriptText([{ id: "x", role: "user", text: "a".repeat(20000), at: "" }]).slice(0, 10), /^Person: a/);
+});
+
+test("a conversation runs each member in turn and keeps the transcript", { skip: !posix }, async () => {
+  const { bin } = setup("claude");
+  standIn(bin, "claude");
+  const call = (body: Record<string, unknown>) =>
+    roomsPost(new Request("http://127.0.0.1:3847/api/rooms", { method: "POST", headers: { host: "127.0.0.1:3847" }, body: JSON.stringify({ canvasId: "workspace", ...body }) }));
+  writeChat({ id: "plain", title: "No account", projectId: null, status: "idle", messages: [] });
+  assert.equal((await call({ action: "create", members: ["plain"] })).status, 400, "an agent needs an account to join");
+  const made = (await (await call({ action: "create", title: "Standup", members: ["chat-claude"] })).json()) as { createdRoom: string };
+  const roomId = made.createdRoom;
+  assert.equal((await call({ action: "say", roomId, text: "Make a file" })).status, 200);
+  assert.equal((await call({ action: "turn", roomId, chatId: "chat-claude" })).status, 200);
+  const room = (await import("../lib/vault")).readRoom(roomId);
+  assert.deepEqual(room.messages.map((message) => message.role), ["user", "agent"]);
+  assert.equal(room.messages[1].chatId, "chat-claude");
+  assert.match(room.messages[1].text, /Wrote the file/);
+  const own = readChat("chat-claude").messages[0];
+  assert.match(own.text, /^In “Standup”: Make a file/, "the agent's own window shows a short note, not the whole prompt");
+  assert.equal((await call({ action: "rename", roomId, title: "  Daily   sync " })).status, 200);
+  assert.equal((await import("../lib/vault")).readRoom(roomId).title, "Daily sync");
+  // Deleting an agent removes it from the room, and the room keeps its history.
+  await chatsDelete(new Request("http://127.0.0.1:3847/api/chats", { method: "DELETE", headers: { host: "127.0.0.1:3847" }, body: JSON.stringify({ chatId: "chat-claude", canvasId: "workspace" }) }));
+  assert.deepEqual((await import("../lib/vault")).readRoom(roomId).members, []);
+  assert.equal((await import("../lib/vault")).readRoom(roomId).messages.length, 2);
+  teardown(bin);
 });

@@ -1,0 +1,62 @@
+import type { RoomDoc, RoomMessage } from "@/lib/types";
+
+/** Most of the conversation an agent is shown when it is asked to speak. */
+export const TRANSCRIPT_CHARS = 12000;
+/** Longest single message kept in the shared transcript. */
+export const MESSAGE_CHARS = 6000;
+
+export type Speaker = { chatId: string; title: string; account: string };
+
+/** The transcript as text, newest last, trimmed from the front if it runs long. */
+export function transcriptText(messages: RoomMessage[]): string {
+  const lines = messages.map((message) => {
+    const who = message.role === "user" ? "Person" : `${message.title || "Agent"} (${message.by || "agent"})`;
+    return `${who}: ${message.text.trim()}`;
+  });
+  let out = "";
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const next = out ? `${lines[i]}\n\n${out}` : lines[i];
+    if (next.length > TRANSCRIPT_CHARS && out) return `(earlier messages left out)\n\n${out}`;
+    out = next;
+  }
+  return out;
+}
+
+/**
+ * What one agent is told when it is its turn to speak in a conversation. It sees who is in the
+ * room, where the project is, and everything said so far, and it answers once.
+ */
+export function roomPrompt(input: {
+  room: Pick<RoomDoc, "title" | "messages">;
+  me: Speaker;
+  others: Speaker[];
+  project: { name: string; folder: string | null } | null;
+  /** True for Claude Code and Codex, which can open and change files themselves. */
+  canWork: boolean;
+}): string {
+  const { room, me, others, project } = input;
+  const roster = others.length
+    ? others.map((other) => `${other.title} (${other.account})`).join(", ")
+    : "nobody else yet";
+  const where = project
+    ? input.canWork
+      ? `The project is "${project.name}", in the folder ${project.folder ?? "of the project"}. You work inside it: read and change the files yourself. Never ask the person for a screenshot or pasted file that you can read from the folder.`
+      : `The project is "${project.name}". You cannot open files, but the project's file list and main page are included with this message. Work from those, and ask only for what is truly missing.`
+    : "No project is attached to this conversation, so there are no files to read.";
+  return [
+    `You are ${me.title} (${me.account}), taking part in a conversation called "${room.title}". Also in the room: ${roster}.`,
+    where,
+    "Reply once, as yourself, to the newest message in the conversation. Be brief and concrete. Build on what the others already said instead of repeating it. Do not start new windows or conversations.",
+    "If a file needs changing, say who will do it. Other agents may be editing the same folder at the same time, so read a file again right before you edit it and keep edits small.",
+    "",
+    "The conversation so far:",
+    "",
+    transcriptText(room.messages),
+  ].join("\n");
+}
+
+/** A short title for the message an agent window shows for a conversation turn. */
+export function shownTurn(room: { title: string }, latest: string): string {
+  const text = latest.trim().replace(/\s+/g, " ");
+  return `In “${room.title}”: ${text.length > 160 ? `${text.slice(0, 157)}…` : text}`;
+}

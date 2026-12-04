@@ -168,13 +168,14 @@ test("a how-question never opens windows, notes or cards", () => {
     "How do I write a note?",
   ]) {
     const plan = planTurn({ prompt, projectName: "Northline", html: page, htmlRelativePath: htmlPath });
-    assert.equal(plan.newAgent, undefined, prompt);
     assert.equal(plan.card, undefined, prompt);
     assert.equal(plan.note, undefined, prompt);
     assert.equal(plan.writes.length, 0, prompt);
   }
+  // The worker never opens windows at all any more, even when told to.
   const order = planTurn({ prompt: "Add a new agent called Reviewer", projectName: "Northline", html: page, htmlRelativePath: htmlPath });
-  assert.equal(order.newAgent?.title, "Reviewer");
+  assert.equal("newAgent" in order, false);
+  assert.equal(order.writes.length, 0);
 });
 
 test("changes the hero headline", () => {
@@ -210,16 +211,6 @@ test("builds a countdown card", () => {
   assert.equal(plan.card?.title, "Friday launch");
   assert.match(plan.card?.html || "", /Friday/);
   assert.equal(plan.writes.length, 0);
-});
-
-test("passes a finished answer into the changelog", () => {
-  const plan = planTurn({
-    prompt: "From Pricing:\n\nPro is now $12 a month.",
-    projectName: "Northline",
-    html: page,
-    htmlRelativePath: htmlPath,
-  });
-  assert.equal(readSlots(plan.writes[0].contents)["changelog-body"], "Pro is now $12 a month.");
 });
 
 test("a new vault starts empty: one workspace, default settings, nothing sampled", async () => {

@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     const id = randomUUID().slice(0, 8);
     let node: CanvasNode;
     if (kind === "chat") {
-      const title = String(body.title || `Conversation ${listChats().length + 1}`).slice(0, 48);
+      const title = String(body.title || `Agent ${listChats().length + 1}`).slice(0, 48);
       const chat: ChatDoc = {
         id: `chat${id}`,
         title,

@@ -6,7 +6,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SignInControls } from "@/components/host/accounts";
 import { MiniMarkdown } from "@/components/host/markdown";
-import { partnerOf } from "@/lib/relay";
 import type { AccountPublic, CanvasNode, HostState, Step } from "@/lib/types";
 
 export type AccountHooks = {
@@ -14,7 +13,6 @@ export type AccountHooks = {
   onAccounts: (accounts: AccountPublic[]) => void;
   onUseLocal: (chatId: string) => void;
   onStop: (chatId: string) => void;
-  onSendBoth: (chatId: string, prompt: string) => void;
 };
 
 export function NodeBody({
@@ -24,7 +22,6 @@ export function NodeBody({
   busy,
   onSend,
   onTerminal,
-  onPass,
   accountHooks,
 }: {
   node: CanvasNode;
@@ -33,7 +30,6 @@ export function NodeBody({
   busy: boolean;
   onSend: (chatId: string, prompt: string) => void;
   onTerminal: (projectId: string, command: string) => Promise<string>;
-  onPass: (fromId: string, toId: string) => void;
   accountHooks?: AccountHooks;
 }) {
   const plugins = state.settings.plugins;
@@ -49,7 +45,6 @@ export function NodeBody({
         state={state}
         busy={busy}
         onSend={onSend}
-        onPass={onPass}
         accountHooks={accountHooks}
       />
     );
@@ -112,20 +107,17 @@ function ChatBody({
   state,
   busy,
   onSend,
-  onPass,
   accountHooks,
 }: {
   node: CanvasNode;
   state: HostState;
   busy: boolean;
   onSend: (chatId: string, prompt: string) => void;
-  onPass: (fromId: string, toId: string) => void;
   accountHooks?: AccountHooks;
 }) {
   const chat = state.chats.find((item) => item.id === node.chatId);
   const [draft, setDraft] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
-  const others = state.canvas.nodes.filter((item) => item.kind === "chat" && item.id !== node.id);
   const lastMessage = chat?.messages[chat.messages.length - 1];
   const progress = `${chat?.messages.length}:${lastMessage?.text.length}:${lastMessage?.steps.length}`;
   // Keep the newest words in view while an agent writes, unless the person scrolled up to read.
@@ -133,11 +125,9 @@ function ChatBody({
     const box = scroller.current;
     if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 140) box.scrollTop = box.scrollHeight;
   }, [progress]);
-  if (!chat) return <Off label="This conversation is not in the vault." />;
+  if (!chat) return <Off label="this agent is not in the vault." />;
   const last = chat.messages[chat.messages.length - 1];
   const working = busy || chat.status === "working";
-  const partner = partnerOf(state.chats, chat.id);
-  const partnerWorking = Boolean(partner && partner.status === "working");
   const project = state.projects.find((item) => item.id === chat.projectId);
   const account = chat.agent ? accountHooks?.accounts.find((item) => item.id === chat.agent) : undefined;
   // Accounts load separately from the vault; until they arrive, do not claim either way.
@@ -208,26 +198,6 @@ function ChatBody({
           </div>
         )}
       </div>
-      {state.settings.plugins.flows && others.length > 0 && (
-        <label className="flex items-center gap-2 px-3 pb-1 text-[11px] text-muted-foreground">
-          Pass finished work to
-          <select
-            className="rounded-md border bg-card px-1 py-0.5 text-foreground"
-            defaultValue=""
-            onChange={(event) => {
-              if (event.target.value) onPass(node.id, event.target.value);
-              event.target.value = "";
-            }}
-          >
-            <option value="">Choose a window</option>
-            {others.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       <form
         className="flex gap-2 border-t p-2"
         onSubmit={(event) => {
@@ -271,22 +241,6 @@ function ChatBody({
             <Button type="submit" disabled={working || blocked || !draft.trim()}>
               Send
             </Button>
-            {partner && accountHooks && (
-              <Button
-                type="button"
-                variant="outline"
-                title={`Send this to ${partner.title} as well, so you both work on it now`}
-                disabled={working || partnerWorking || blocked || !draft.trim()}
-                onClick={() => {
-                  const prompt = draft.trim();
-                  if (!prompt || !node.chatId) return;
-                  setDraft("");
-                  accountHooks.onSendBoth(node.chatId, prompt);
-                }}
-              >
-                Both
-              </Button>
-            )}
           </>
         )}
       </form>
