@@ -98,8 +98,10 @@ export function launchSpec(
   platform: NodeJS.Platform = process.platform,
 ): { command: string; args: string[]; verbatim: boolean } {
   if (platform === "win32" && /\.(cmd|bat)$/i.test(bin)) {
-    if (!args.every((arg) => /^[A-Za-z0-9._:=\/-]+$/.test(arg))) throw new Error("Unsafe command argument.");
-    return { command: "cmd.exe", args: ["/d", "/s", "/c", `""${bin}" ${args.join(" ")}"`], verbatim: true };
+    // Inside double quotes cmd treats these as plain text; it never allows & | < > ^ % ! or a double quote.
+    if (!args.every((arg) => /^[A-Za-z0-9._:=\/\\@+,\[\]' -]+$/.test(arg))) throw new Error("Unsafe command argument.");
+    const quoted = args.map((arg) => (/^[A-Za-z0-9._:=\/-]+$/.test(arg) ? arg : `"${arg}"`));
+    return { command: "cmd.exe", args: ["/d", "/s", "/c", `""${bin}" ${quoted.join(" ")}"`], verbatim: true };
   }
   return { command: bin, args, verbatim: false };
 }

@@ -59,9 +59,12 @@ export function resetVault(): string {
   const dest = vaultRoot();
   const accountsFile = path.join(dest, "accounts.json");
   const accounts = fs.existsSync(accountsFile) ? fs.readFileSync(accountsFile) : null;
+  const connectorsFile = path.join(dest, "connectors.json");
+  const connectors = fs.existsSync(connectorsFile) ? fs.readFileSync(connectorsFile) : null;
   fs.rmSync(dest, { recursive: true, force: true });
   ensureVault();
   if (accounts) fs.writeFileSync(accountsFile, accounts, { mode: 0o600 });
+  if (connectors) fs.writeFileSync(connectorsFile, connectors, { mode: 0o600 });
   return dest;
 }
 

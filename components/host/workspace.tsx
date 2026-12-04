@@ -7,8 +7,10 @@ import {
   MessageSquarePlus,
   PanelLeft,
   PanelLeftClose,
+  Plug,
   Plus,
   RefreshCw,
+  Search,
   Settings,
   X,
 } from "lucide-react";
@@ -36,6 +38,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { AccountsSection, StatusDot } from "@/components/host/accounts";
+import { ConnectorsDialog, useConnectors } from "@/components/host/connectors";
+import { CommandPalette, type PaletteItem } from "@/components/host/palette";
 import { AddProjectDialog } from "@/components/host/add-project";
 import { Desk, type DeskWindow, type WindowLayout } from "@/components/host/desk";
 import { NodeBody, type AccountHooks } from "@/components/host/nodes";
@@ -73,6 +77,9 @@ export function Workspace() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [connectorsOpen, setConnectorsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const connectors = useConnectors();
   const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
@@ -160,6 +167,11 @@ export function Workspace() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
       if (event.key === "?" && !typing) setHelpOpen(true);
       if (event.key === "Escape") setHelpOpen(false);
       if ((event.key === "[" || event.key === "\\") && !typing) {
@@ -477,6 +489,20 @@ export function Workspace() {
   }));
 
   const mobileId = visible.some((pane) => pane.id === focusedId) ? focusedId : visible[visible.length - 1]?.id || null;
+  const paletteItems: PaletteItem[] = [
+    { id: "new-chat", group: "Create", label: "New conversation", run: () => void addNode("chat") },
+    { id: "add-project", group: "Create", label: "Add a project…", run: () => setAddProjectOpen(true) },
+    ...(state.settings.plugins.notes ? [{ id: "new-note", group: "Create", label: "New note", run: () => void addNode("note", "Note") }] : []),
+    { id: "connectors", group: "Go to", label: "Connectors", run: () => setConnectorsOpen(true) },
+    { id: "settings", group: "Go to", label: "Settings", run: () => setSettingsOpen(true) },
+    { id: "updates", group: "Go to", label: "Check for updates", run: () => setUpdatesOpen(true) },
+    { id: "tile", group: "Windows", label: "Tile windows", run: tile },
+    { id: "rail", group: "Windows", label: "Show or hide the list", hint: "[", run: () => toggleRail() },
+    { id: "help", group: "Help", label: "Shortcuts", hint: "?", run: () => setHelpOpen(true) },
+    ...state.chats.map((chat) => ({ id: `chat:${chat.id}`, group: "Window", label: chat.title, run: () => reveal({ id: `chat:${chat.id}`, kind: "chat" as const, chatId: chat.id }) })),
+    ...state.projects.map((project) => ({ id: `project:${project.id}`, group: "Project", label: project.name, run: () => reveal({ id: `project:${project.id}`, kind: "project" as const, projectId: project.id }) })),
+    ...state.notes.map((note) => ({ id: `note:${note.path}`, group: "Note", label: note.title, run: () => reveal({ id: `note:${note.path}`, kind: "note" as const, notePath: note.path }) })),
+  ];
   const mobileWindow = windows.find((win) => win.id === mobileId) || null;
 
   const sidebar = (
@@ -728,6 +754,13 @@ export function Workspace() {
               )}
             </DropdownMenuContent>
           </DropdownMenu>
+          <Button variant="outline" onClick={() => setPaletteOpen(true)} aria-label="Open the command palette" title="Find a command or window">
+            <Search /> <span className="hidden lg:inline text-muted-foreground">Ctrl K</span>
+          </Button>
+          <Button variant="outline" onClick={() => setConnectorsOpen(true)} aria-label="Connectors" title="Connect GitHub, Obsidian, and more">
+            <Plug /> <span className="hidden lg:inline">Connectors</span>
+            {connectors.on > 0 && <span className="min-w-4 bg-primary px-1 text-center text-[10px] leading-4 text-primary-foreground">{connectors.on}</span>}
+          </Button>
           <Button variant="outline" onClick={() => setUpdatesOpen(true)}>
             <RefreshCw />
             {state.update.state === "available" ? "Update" : state.version}
@@ -823,6 +856,8 @@ export function Workspace() {
           {sidebar}
         </SheetContent>
       </Sheet>
+      <ConnectorsDialog open={connectorsOpen} onOpenChange={setConnectorsOpen} data={connectors.data} onData={connectors.setData} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
       <AddProjectDialog open={addProjectOpen} onOpenChange={setAddProjectOpen} onAdd={addProject} />
       {settingsOpen && (
         <SettingsDialog
@@ -864,7 +899,7 @@ export function Workspace() {
             <li>Pull the corner grip, or the right or bottom edge, to resize.</li>
             <li>Double-click a title bar to fill the workspace, and again to restore.</li>
             <li>Tile arranges every open window in a grid.</li>
-            <li>[ folds the list. ? opens this list.</li>
+            <li>Ctrl or Cmd K opens the command palette. [ folds the list. ? opens this list.</li>
             <li>Closing a window keeps the conversation in the vault.</li>
           </ul>
         </DialogContent>
