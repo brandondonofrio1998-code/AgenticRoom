@@ -2,7 +2,8 @@ import type { AccountFile } from "@/lib/accounts/secrets";
 import type { AccountPublic, AgentId, UsageView } from "@/lib/types";
 
 const CATALOG: { id: AgentId; name: string; connect: AccountPublic["connect"] }[] = [
-  { id: "claude", name: "Claude", connect: "cli" },
+  { id: "claude", name: "Claude Code", connect: "cli" },
+  { id: "codex", name: "Codex", connect: "cli" },
   { id: "chatgpt", name: "ChatGPT", connect: "oauth" },
   { id: "grok", name: "Grok", connect: "oauth" },
   { id: "cursor", name: "Cursor", connect: "none" },
@@ -15,7 +16,12 @@ const SIGNED_OUT: Record<AgentId, UsageView> = {
   claude: {
     remainingPercent: null,
     summary: "Sign in",
-    detail: "Sign in through Claude Code. AgenticRoom does not keep your Claude password, and Claude does not give other apps a remaining percent.",
+    detail: "Runs Claude Code on this computer, signed in with your own Claude account. AgenticRoom never sees your password, and Claude does not give other apps a remaining percent.",
+  },
+  codex: {
+    remainingPercent: null,
+    summary: "Sign in",
+    detail: "Runs OpenAI Codex on this computer, signed in with your own ChatGPT account. AgenticRoom never sees your password.",
   },
   chatgpt: {
     remainingPercent: null,
@@ -52,17 +58,26 @@ const SIGNED_OUT: Record<AgentId, UsageView> = {
 export function presentAccounts(
   file: AccountFile,
   extra: {
-    claudeInstalled: boolean;
-    claudeSignedIn: boolean;
+    cli: Record<"claude" | "codex", { installed: boolean; signedIn: boolean }>;
+    /** Whether this server may run Claude Code and Codex at all. */
+    cliAgents: boolean;
     usage: Partial<Record<AgentId, UsageView>>;
     waiting: Partial<Record<AgentId, boolean>>;
     errors: Partial<Record<AgentId, string | null>>;
   },
 ): AccountPublic[] {
   return CATALOG.map((agent) => {
-    const signedIn = signed(agent.id, file, extra);
+    const cli = agent.id === "claude" || agent.id === "codex" ? extra.cli[agent.id] : null;
+    const available = cli ? extra.cliAgents : true;
+    const signedIn = available && signed(agent.id, file, extra);
     const secret = secretFor(agent.id, file);
-    const usage = signedIn ? extra.usage[agent.id] || signedUsage(agent.id, file, extra) : SIGNED_OUT[agent.id];
+    const usage = !available
+      ? DESKTOP_ONLY
+      : signedIn
+        ? extra.usage[agent.id] || signedUsage(agent.id, file)
+        : cli && !cli.installed
+          ? { ...SIGNED_OUT[agent.id], summary: "Not installed" }
+          : SIGNED_OUT[agent.id];
     return {
       id: agent.id,
       name: agent.name,
@@ -73,13 +88,24 @@ export function presentAccounts(
       model: secret?.model || secret?.models[0]?.id || null,
       usage,
       waiting: extra.waiting[agent.id] === true,
-      error: extra.errors[agent.id] || null,
+      error: available ? extra.errors[agent.id] || null : null,
+      available,
+      ...(cli ? { installed: cli.installed } : {}),
     };
   });
 }
 
-function signed(id: AgentId, file: AccountFile, extra: { claudeInstalled: boolean; claudeSignedIn: boolean }): boolean {
-  if (id === "claude") return extra.claudeInstalled && file.claudeReady && extra.claudeSignedIn;
+const DESKTOP_ONLY: UsageView = {
+  remainingPercent: null,
+  summary: "Desktop app only",
+  detail: "Claude Code and Codex run as programs on your computer, so they are available in the AgenticRoom desktop app and not in a browser or on a phone.",
+};
+
+type Extra = Parameters<typeof presentAccounts>[1];
+
+function signed(id: AgentId, file: AccountFile, extra: Extra): boolean {
+  if (id === "claude") return extra.cli.claude.installed && file.claudeReady && extra.cli.claude.signedIn;
+  if (id === "codex") return extra.cli.codex.installed && file.codexReady && extra.cli.codex.signedIn;
   if (id === "cursor") return false;
   if (id === "chatgpt") return Boolean(file.chatgpt?.accessToken);
   if (id === "grok") return Boolean(file.grok?.accessToken);
@@ -98,14 +124,11 @@ function secretFor(id: AgentId, file: AccountFile): { model: string | null; mode
   return null;
 }
 
-function labelFor(
-  id: AgentId,
-  file: AccountFile,
-  extra: { claudeInstalled: boolean; claudeSignedIn: boolean },
-): string | null {
-  if (id === "claude") {
-    if (!extra.claudeInstalled) return "Claude Code is not installed";
-    return extra.claudeSignedIn && file.claudeReady ? "Signed in through Claude Code" : null;
+function labelFor(id: AgentId, file: AccountFile, extra: Extra): string | null {
+  if ((id === "claude" || id === "codex") && extra.cliAgents) {
+    const name = id === "claude" ? "Claude Code" : "Codex";
+    if (!extra.cli[id].installed) return `${name} is not installed on this computer`;
+    return signed(id, file, extra) ? `Signed in through ${name}` : null;
   }
   if (id === "chatgpt") return file.chatgpt?.email || file.chatgpt?.name || null;
   if (id === "grok") return file.grok?.email || file.grok?.name || null;
@@ -115,7 +138,7 @@ function labelFor(
   return null;
 }
 
-function signedUsage(id: AgentId, file: AccountFile, extra: { claudeSignedIn: boolean }): UsageView {
+function signedUsage(id: AgentId, file: AccountFile): UsageView {
   if (id === "chatgpt") {
     if (file.chatgpt?.limitReached) {
       return {
@@ -130,11 +153,18 @@ function signedUsage(id: AgentId, file: AccountFile, extra: { claudeSignedIn: bo
       detail: "ChatGPT does not tell other apps how much of the plan is left. A limit shows up here when a request is refused.",
     };
   }
-  if (id === "claude" && extra.claudeSignedIn) {
+  if (id === "claude") {
     return {
       remainingPercent: null,
       summary: "See /usage",
       detail: "Claude does not give other apps a remaining percent. /usage inside Claude Code shows the plan bars.",
+    };
+  }
+  if (id === "codex") {
+    return {
+      remainingPercent: null,
+      summary: "See /status",
+      detail: "Codex does not give other apps a remaining percent. /status inside Codex shows what is left on the plan.",
     };
   }
   if (id === "gemini") {

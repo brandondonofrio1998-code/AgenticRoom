@@ -77,6 +77,7 @@ test("account rows never include secrets", () => {
     {
       hostId: "urn:uuid:test",
       claudeReady: false,
+      codexReady: false,
       chatgpt: {
         email: "person@example.com",
         name: "Person",
@@ -90,7 +91,7 @@ test("account rows never include secrets", () => {
         idToken: "secret-id",
       },
     },
-    { claudeInstalled: false, claudeSignedIn: false, usage: {}, waiting: {}, errors: {} },
+    { cli: { claude: { installed: false, signedIn: false }, codex: { installed: false, signedIn: false } }, cliAgents: false, usage: {}, waiting: {}, errors: {} },
   );
   const encoded = JSON.stringify(rows);
   assert.equal(encoded.includes("secret-access"), false);

@@ -29,7 +29,9 @@ export type TokenSecret = {
 
 export type AccountFile = {
   hostId: string;
+  /** Claude Code and Codex are used when their own tool is signed in, unless the person signs them out here. */
   claudeReady: boolean;
+  codexReady: boolean;
   chatgpt?: TokenSecret;
   grok?: TokenSecret;
   gemini?: KeySecret;
@@ -40,7 +42,7 @@ export type AccountFile = {
 const FILE = "accounts.json";
 
 export function emptyAccounts(): AccountFile {
-  return { hostId: `urn:uuid:${randomUUID()}`, claudeReady: false };
+  return { hostId: `urn:uuid:${randomUUID()}`, claudeReady: true, codexReady: true };
 }
 
 export function readAccounts(): AccountFile {
@@ -51,7 +53,8 @@ export function readAccounts(): AccountFile {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<AccountFile>;
     return {
       hostId: typeof parsed.hostId === "string" && parsed.hostId ? parsed.hostId : emptyAccounts().hostId,
-      claudeReady: parsed.claudeReady === true,
+      claudeReady: parsed.claudeReady !== false,
+      codexReady: parsed.codexReady !== false,
       chatgpt: parsed.chatgpt,
       grok: parsed.grok,
       gemini: parsed.gemini,
@@ -71,6 +74,7 @@ export function writeAccounts(file: AccountFile): void {
 export function isAgent(value: unknown): value is AgentId {
   return (
     value === "claude" ||
+    value === "codex" ||
     value === "chatgpt" ||
     value === "grok" ||
     value === "cursor" ||

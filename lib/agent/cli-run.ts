@@ -1,0 +1,189 @@
+import { cliState, accountName } from "@/lib/accounts/connect";
+import { readAccounts } from "@/lib/accounts/secrets";
+import { CLI_NAMES, cliAgentsEnabled, startCli, validSession, type CliAgent, type CliEvent, type CliRun } from "@/lib/agent/cli";
+import type { ChatDoc, ChatMessage, Step } from "@/lib/types";
+import { listProjects, projectRoot, readChat, writeChat } from "@/lib/vault";
+import fs from "fs";
+
+/** Thrown for a problem the person can fix, such as a missing sign-in or folder. */
+export class CliAgentError extends Error {
+  code: "not_signed_in" | "not_available" | "no_folder" | "busy";
+
+  constructor(message: string, code: "not_signed_in" | "not_available" | "no_folder" | "busy") {
+    super(message);
+    this.code = code;
+  }
+}
+
+// Next may load this file once per route; the runs have to be shared between them.
+const shared = globalThis as { __agenticRoomRuns?: Map<string, CliRun> };
+const running = (shared.__agenticRoomRuns ??= new Map<string, CliRun>());
+
+export function isRunning(chatId: string): boolean {
+  return running.has(chatId);
+}
+
+/** Stops the agent working in a window. Whatever it wrote so far stays in the window. */
+export function stopCliAgent(chatId: string): boolean {
+  const run = running.get(chatId);
+  if (!run) return false;
+  run.stop();
+  return true;
+}
+
+/**
+ * A window left "working" by an app that closed mid-run has nothing running behind it.
+ * Settle it so the window does not wait forever.
+ */
+export function settleOrphans(chats: ChatDoc[]): void {
+  for (const chat of chats) {
+    if (chat.status !== "working" || running.has(chat.id)) continue;
+    const messages = chat.messages.map((message) =>
+      message.live
+        ? {
+            ...message,
+            live: false,
+            text: message.text || "AgenticRoom closed before this finished.",
+            steps: [...message.steps, { label: "Stopped", detail: "AgenticRoom closed during the run" }],
+          }
+        : message,
+    );
+    writeChat({ ...chat, status: "idle", messages });
+  }
+}
+
+export async function runCliAgent(input: { chatId: string; prompt: string }): Promise<void> {
+  const chat = readChat(input.chatId);
+  const agent = chat.agent as CliAgent;
+  const name = CLI_NAMES[agent];
+  if (running.has(chat.id)) throw new CliAgentError(`${name} is still working in this window.`, "busy");
+  if (!cliAgentsEnabled()) {
+    throw new CliAgentError(`${name} runs only in the AgenticRoom desktop app. Switch this window to another account.`, "not_available");
+  }
+  const state = await cliState(agent);
+  const file = readAccounts();
+  const allowed = agent === "claude" ? file.claudeReady : file.codexReady;
+  if (!state.installed) {
+    throw new CliAgentError(`${name} is not installed on this computer. Install it, sign in, then try again.`, "not_signed_in");
+  }
+  if (!state.signedIn || !allowed) {
+    throw new CliAgentError(`${accountName(agent)} is not signed in. Sign in from this window, or switch it to the local worker.`, "not_signed_in");
+  }
+  const projects = listProjects();
+  const project = projects.find((item) => item.id === chat.projectId) || null;
+  const folder = project ? projectRoot(project) : null;
+  if (!project || !folder || !fs.existsSync(folder)) {
+    throw new CliAgentError(`${name} works inside a project folder. Add a project, or choose a folder, then try again.`, "no_folder");
+  }
+
+  const resume = chat.session && chat.session.agent === agent && validSession(chat.session.id) ? chat.session.id : undefined;
+  const now = () => new Date().toISOString();
+  const answer: ChatMessage = {
+    id: `assistant-${Math.random().toString(36).slice(2, 10)}`,
+    role: "assistant",
+    text: "",
+    at: now(),
+    steps: [],
+    by: name,
+    live: true,
+  };
+  writeChat({
+    ...chat,
+    status: "working",
+    messages: [
+      ...chat.messages,
+      { id: `user-${Math.random().toString(36).slice(2, 10)}`, role: "user", text: input.prompt, at: now(), steps: [] },
+      answer,
+    ],
+  });
+
+  const paragraphs: string[] = [];
+  const steps: Step[] = [];
+  const keyed = new Map<string, number>();
+  let session: string | undefined;
+  let finalText = "";
+  let failure: string | null = null;
+  let dirty = true;
+
+  const flush = (live: boolean, extra?: Partial<ChatMessage>) => {
+    const current = readChat(chat.id);
+    const messages = current.messages.map((message) =>
+      message.id === answer.id ? { ...message, text: paragraphs.join("\n\n"), steps: [...steps], live, ...extra } : message,
+    );
+    writeChat({
+      ...current,
+      status: live ? "working" : "idle",
+      messages,
+      ...(session ? { session: { agent, id: session } } : {}),
+    });
+    dirty = false;
+  };
+
+  const onEvent = (event: CliEvent) => {
+    dirty = true;
+    if (event.kind === "text") paragraphs.push(event.text);
+    else if (event.kind === "final") finalText = event.text;
+    else if (event.kind === "session") session = event.id;
+    else if (event.kind === "fail") failure = event.message;
+    else if (event.kind === "step") {
+      const step = { label: event.label, detail: event.detail };
+      const at = event.key ? keyed.get(event.key) : undefined;
+      if (at !== undefined) steps[at] = step;
+      else {
+        steps.push(step);
+        if (event.key) keyed.set(event.key, steps.length - 1);
+      }
+    }
+  };
+
+  let run: CliRun;
+  try {
+    run = startCli(agent, { cwd: folder, prompt: input.prompt, resume }, onEvent);
+  } catch (error) {
+    paragraphs.push(error instanceof Error ? error.message : `${name} could not start.`);
+    steps.push({ label: `${name} did not start`, detail: "" });
+    flush(false);
+    return;
+  }
+  running.set(chat.id, run);
+  const ticker = setInterval(() => {
+    try {
+      if (dirty) flush(true);
+    } catch {
+      // The window was removed mid-run; the final write below reports it.
+    }
+  }, 300);
+
+  try {
+    const result = await run.done;
+    clearInterval(ticker);
+    if (!paragraphs.length && finalText) paragraphs.push(finalText);
+    if (result.stopped) {
+      steps.push({ label: "Stopped", detail: "You stopped this run" });
+      if (!paragraphs.length) paragraphs.push("Stopped before it answered.");
+    } else if (result.idle) {
+      steps.push({ label: "Stopped", detail: "No activity for 10 minutes" });
+      if (!paragraphs.length) paragraphs.push(`${name} stopped answering, so AgenticRoom ended the run.`);
+    } else if (failure || (result.code !== 0 && !paragraphs.length)) {
+      const reason = failure || result.stderr.trim().split("\n").filter((line) => !/^\d{4}-\d\d-\d\dT/.test(line)).slice(-3).join(" ").slice(0, 300) || `${name} exited with an error.`;
+      steps.push({ label: `${name} stopped`, detail: reason });
+      if (!paragraphs.length) paragraphs.push(`${name} stopped: ${reason}`);
+    } else if (!paragraphs.length) {
+      paragraphs.push(`${name} finished without a reply.`);
+    }
+    if (!failure) {
+      for (let i = steps.length - 1; i >= 0; i--) if (steps[i].label === "Codex notice") steps.splice(i, 1);
+    }
+    flush(false);
+  } catch (error) {
+    clearInterval(ticker);
+    paragraphs.push(error instanceof Error ? error.message : `${name} stopped.`);
+    try {
+      flush(false);
+    } catch {
+      // Nothing left to write to.
+    }
+  } finally {
+    running.delete(chat.id);
+  }
+}

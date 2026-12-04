@@ -8,9 +8,11 @@ export type ChatMessage = {
   steps: Step[];
   /** Who answered: an account name, or "Local worker". Older messages do not have it. */
   by?: string;
+  /** True while a Claude Code or Codex run is still streaming into this message. */
+  live?: boolean;
 };
 
-export type AgentId = "claude" | "chatgpt" | "grok" | "cursor" | "deepseek" | "gemini" | "kimi";
+export type AgentId = "claude" | "codex" | "chatgpt" | "grok" | "cursor" | "deepseek" | "gemini" | "kimi";
 
 export type ChatDoc = {
   id: string;
@@ -19,6 +21,8 @@ export type ChatDoc = {
   status: "idle" | "working";
   messages: ChatMessage[];
   agent?: AgentId;
+  /** The Claude Code or Codex conversation behind this window, so a follow-up continues it. */
+  session?: { agent: AgentId; id: string };
 };
 
 export type UsageView = {
@@ -38,6 +42,10 @@ export type AccountPublic = {
   usage: UsageView;
   waiting: boolean;
   error: string | null;
+  /** False when this agent cannot run in this copy of AgenticRoom (Claude Code and Codex run only in the desktop app). */
+  available: boolean;
+  /** Claude Code and Codex only: whether the command-line tool is installed on this computer. */
+  installed?: boolean;
 };
 
 export type NodeKind = "chat" | "note" | "card" | "project" | "terminal" | "web";
@@ -132,4 +140,6 @@ export type HostState = {
   notes: NoteDoc[];
   update: UpdateStatus;
   clis: { claude: boolean; codex: boolean };
+  /** Whether this server may run Claude Code and Codex on this computer (the desktop app). */
+  cliAgents: boolean;
 };

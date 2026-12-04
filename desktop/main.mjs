@@ -57,6 +57,7 @@ async function startPackagedServer() {
       ELECTRON_RUN_AS_NODE: "1",
       NODE_ENV: "production",
       HOSTNAME: "127.0.0.1",
+      HOST_DESKTOP: "1",
       PORT: String(port),
       HOST_VAULT: vault,
     },

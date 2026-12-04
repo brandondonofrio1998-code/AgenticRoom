@@ -1,5 +1,6 @@
 import { spawn } from "child_process";
 import fs from "fs";
+import os from "os";
 import path from "path";
 
 const COMMANDS: Record<string, string[]> = {
@@ -22,20 +23,99 @@ export function commandArgs(command: string, platform: NodeJS.Platform = process
   return [...(platform === "win32" && WINDOWS[command] ? WINDOWS[command] : COMMANDS[command])];
 }
 
+type Env = Record<string, string | undefined>;
+
 export function cliStatus(): { claude: boolean; codex: boolean } {
   return { claude: commandExists("claude"), codex: commandExists("codex") };
 }
 
 export function commandExists(name: string): boolean {
-  if (!/^[a-z0-9.+_-]+$/i.test(name)) return false;
-  return (process.env.PATH || "").split(path.delimiter).some((dir) => {
+  return findCommand(name) !== null;
+}
+
+/**
+ * Folders to look in for a command-line tool. A desktop app opened from the Dock or the Start
+ * menu does not get the PATH a terminal has, so the usual install folders are added to it.
+ */
+export function searchDirs(
+  env: Env = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = os.homedir(),
+): string[] {
+  const dirs = (env.PATH || env.Path || "").split(path.delimiter).filter(Boolean);
+  const extra = [
+    path.join(home, ".local", "bin"),
+    path.join(home, ".claude", "local"),
+    path.join(home, ".npm-global", "bin"),
+    path.join(home, ".volta", "bin"),
+    path.join(home, ".bun", "bin"),
+  ];
+  if (platform === "win32") {
+    if (env.APPDATA) extra.push(path.join(env.APPDATA, "npm"));
+    if (env.LOCALAPPDATA) extra.push(path.join(env.LOCALAPPDATA, "Programs", "claude"));
+  } else {
+    extra.push("/opt/homebrew/bin", "/usr/local/bin");
     try {
-      fs.accessSync(path.join(dir, name), fs.constants.X_OK);
-      return true;
+      const versions = path.join(home, ".nvm", "versions", "node");
+      for (const version of fs.readdirSync(versions)) extra.push(path.join(versions, version, "bin"));
     } catch {
-      return false;
+      // No nvm here.
     }
-  });
+  }
+  return [...new Set([...dirs, ...extra])];
+}
+
+/** The full path of a command on this computer, or null. Only plain names are looked up. */
+export function findCommand(
+  name: string,
+  env: Env = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  if (!/^[a-z0-9.+_-]+$/i.test(name)) return null;
+  const suffixes = platform === "win32" ? [".exe", ".cmd", ".bat"] : [""];
+  for (const dir of searchDirs(env, platform)) {
+    for (const suffix of suffixes) {
+      const candidate = path.join(dir, name + suffix);
+      try {
+        if (!fs.statSync(candidate).isFile()) continue;
+        if (platform !== "win32") fs.accessSync(candidate, fs.constants.X_OK);
+        return candidate;
+      } catch {
+        // Not here.
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * How to start a found command. Windows runs npm's .cmd shims through cmd.exe; the arguments
+ * must be plain flags (anything a person typed goes through stdin instead).
+ */
+export function launchSpec(
+  bin: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform,
+): { command: string; args: string[]; verbatim: boolean } {
+  if (platform === "win32" && /\.(cmd|bat)$/i.test(bin)) {
+    if (!args.every((arg) => /^[A-Za-z0-9._:=\/-]+$/.test(arg))) throw new Error("Unsafe command argument.");
+    return { command: "cmd.exe", args: ["/d", "/s", "/c", `""${bin}" ${args.join(" ")}"`], verbatim: true };
+  }
+  return { command: bin, args, verbatim: false };
+}
+
+/** The environment for a tool AgenticRoom starts: the app's own server settings stay behind. */
+export function childEnv(env: Env = process.env): Env {
+  const next: Env = { ...env };
+  for (const key of Object.keys(next)) {
+    if (key === "ELECTRON_RUN_AS_NODE" || key === "PORT" || key === "HOSTNAME" || key === "NODE_ENV" || key.startsWith("HOST_")) {
+      delete next[key];
+    }
+  }
+  const key = process.platform === "win32" ? "Path" : "PATH";
+  next[key] = searchDirs(env).join(path.delimiter);
+  if (key === "Path") delete next.PATH;
+  return next;
 }
 
 export async function runAllowed(

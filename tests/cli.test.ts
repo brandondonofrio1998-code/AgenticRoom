@@ -1,0 +1,340 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { forgetCliState } from "../lib/accounts/connect";
+import { presentAccounts } from "../lib/accounts/present";
+import { cliAgentsEnabled, cliArgs, parseClaudeLine, parseCodexLine, validSession } from "../lib/agent/cli";
+import { CliAgentError, runCliAgent, settleOrphans, stopCliAgent } from "../lib/agent/cli-run";
+import { sameOrigin } from "../lib/origin";
+import { childEnv, findCommand, launchSpec, searchDirs } from "../lib/terminal";
+import type { ChatDoc } from "../lib/types";
+import { addProject, listChats, readChat, resetVault, writeChat } from "../lib/vault";
+
+const cwd = "/work/app";
+const posix = process.platform !== "win32";
+
+test("Claude Code lines become steps, text and a session", () => {
+  const init = parseClaudeLine(JSON.stringify({ type: "system", subtype: "init", session_id: "6bee2470-1a59-4268-94fa-3e5d3d6c3413" }), cwd);
+  assert.deepEqual(init, [{ kind: "session", id: "6bee2470-1a59-4268-94fa-3e5d3d6c3413" }]);
+
+  const turn = parseClaudeLine(
+    JSON.stringify({
+      type: "assistant",
+      message: {
+        content: [
+          { type: "thinking", thinking: "" },
+          { type: "text", text: " Looking at the file. " },
+          { type: "tool_use", id: "t1", name: "Read", input: { file_path: "/work/app/src/a.ts" } },
+          { type: "tool_use", id: "t2", name: "Edit", input: { file_path: "/work/app/src/a.ts" } },
+          { type: "tool_use", id: "t3", name: "Bash", input: { command: "npm test\nsecond line" } },
+          { type: "tool_use", id: "t4", name: "TodoWrite", input: {} },
+          { type: "tool_use", id: "t5", name: "mcp__github__list_prs", input: {} },
+        ],
+      },
+    }),
+    cwd,
+  );
+  assert.deepEqual(turn, [
+    { kind: "text", text: "Looking at the file." },
+    { kind: "step", key: "t1", label: "Read", detail: "src/a.ts" },
+    { kind: "step", key: "t2", label: "Edited", detail: "src/a.ts" },
+    { kind: "step", key: "t3", label: "Ran", detail: "npm test second line" },
+    { kind: "step", key: "t5", label: "Used", detail: "github · list_prs" },
+  ]);
+});
+
+test("a Claude Code result ends the run, or fails it", () => {
+  const good = parseClaudeLine(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "Done.", session_id: "abcdef123456" }), cwd);
+  assert.deepEqual(good, [{ kind: "session", id: "abcdef123456" }, { kind: "final", text: "Done." }, { kind: "done" }]);
+
+  const denied = parseClaudeLine(
+    JSON.stringify({ type: "result", is_error: false, result: "", permission_denials: [{ tool_name: "Bash", tool_input: { command: "rm -rf build" } }] }),
+    cwd,
+  );
+  assert.deepEqual(denied[0], { kind: "step", label: "Needs your approval", detail: "Ran rm -rf build" });
+
+  const bad = parseClaudeLine(JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, result: "Invalid API key" }), cwd);
+  assert.deepEqual(bad, [{ kind: "fail", message: "Invalid API key" }]);
+
+  assert.deepEqual(parseClaudeLine("not json", cwd), []);
+  assert.deepEqual(parseClaudeLine(JSON.stringify({ type: "stream_event", event: {} }), cwd), []);
+});
+
+test("Codex lines become steps, text and a session", () => {
+  assert.deepEqual(parseCodexLine(JSON.stringify({ type: "thread.started", thread_id: "01a23f47-1d08-7e40-8e59-e109091c93f2" }), cwd), [
+    { kind: "session", id: "01a23f47-1d08-7e40-8e59-e109091c93f2" },
+  ]);
+  const started = parseCodexLine(JSON.stringify({ type: "item.started", item: { id: "item_1", type: "command_execution", command: "/bin/bash -lc 'ls -la'", status: "in_progress" } }), cwd);
+  assert.deepEqual(started, [{ kind: "step", key: "item_1", label: "Running", detail: "ls -la" }]);
+  const finished = parseCodexLine(JSON.stringify({ type: "item.completed", item: { id: "item_1", type: "command_execution", command: "/bin/bash -lc 'ls -la'", exit_code: 2, status: "failed" } }), cwd);
+  assert.deepEqual(finished, [{ kind: "step", key: "item_1", label: "Command failed", detail: "ls -la" }]);
+  const files = parseCodexLine(
+    JSON.stringify({ type: "item.completed", item: { id: "item_2", type: "file_change", changes: [{ path: "/work/app/a.ts", kind: "update" }, { path: "/work/app/b.ts", kind: "add" }] } }),
+    cwd,
+  );
+  assert.deepEqual(files.map((event) => (event.kind === "step" ? `${event.label} ${event.detail}` : "")), ["Edited a.ts", "Created b.ts"]);
+  assert.deepEqual(parseCodexLine(JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "All set." } }), cwd), [{ kind: "text", text: "All set." }]);
+  assert.deepEqual(parseCodexLine(JSON.stringify({ type: "item.completed", item: { id: "i", type: "reasoning", text: "hmm" } }), cwd), []);
+  assert.deepEqual(parseCodexLine(JSON.stringify({ type: "turn.completed", usage: {} }), cwd), [{ kind: "done" }]);
+  assert.deepEqual(parseCodexLine(JSON.stringify({ type: "turn.failed", error: { message: "Not signed in" } }), cwd), [{ kind: "fail", message: "Not signed in" }]);
+  const notice = parseCodexLine(JSON.stringify({ type: "error", message: "Reconnecting... 2/5" }), cwd);
+  assert.equal(notice[0].kind, "step", "a reconnect notice does not end the run");
+});
+
+test("prompts never go on the command line and session ids are checked", () => {
+  assert.deepEqual(cliArgs("claude").slice(0, 4), ["-p", "--output-format", "stream-json", "--verbose"]);
+  assert.ok(cliArgs("claude", "abcdef123456").join(" ").includes("--resume abcdef123456"));
+  const first = cliArgs("codex");
+  assert.equal(first[0], "exec");
+  assert.equal(first[first.length - 1], "-");
+  assert.ok(first.includes("sandbox_mode=workspace-write"));
+  assert.ok(first.includes("approval_policy=never"));
+  const next = cliArgs("codex", "01a23f47-1d08-7e40-8e59-e109091c93f2");
+  assert.deepEqual(next.slice(0, 2), ["exec", "resume"]);
+  assert.throws(() => cliArgs("claude", "abc; rm -rf /"), /not valid/);
+  assert.equal(validSession("--help"), false);
+  assert.equal(validSession("6bee2470-1a59-4268-94fa-3e5d3d6c3413"), true);
+});
+
+test("Windows runs npm shims through cmd with plain arguments only", () => {
+  const spec = launchSpec("C:\\Users\\Jo Doe\\AppData\\Roaming\\npm\\codex.cmd", ["exec", "--json", "-"], "win32");
+  assert.equal(spec.command, "cmd.exe");
+  assert.equal(spec.verbatim, true);
+  assert.equal(spec.args[3], '""C:\\Users\\Jo Doe\\AppData\\Roaming\\npm\\codex.cmd" exec --json -"');
+  assert.throws(() => launchSpec("C:\\x\\codex.cmd", ["a & calc"], "win32"), /Unsafe/);
+  assert.deepEqual(launchSpec("C:\\x\\claude.exe", ["-p"], "win32"), { command: "C:\\x\\claude.exe", args: ["-p"], verbatim: false });
+  assert.deepEqual(launchSpec("/usr/bin/claude", ["-p"], "linux"), { command: "/usr/bin/claude", args: ["-p"], verbatim: false });
+});
+
+test("tools are found in the usual install folders even with a bare PATH", { skip: !posix }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "home-"));
+  fs.mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
+  const tool = path.join(home, ".local", "bin", "codextest");
+  fs.writeFileSync(tool, "#!/bin/sh\n", { mode: 0o755 });
+  const saved = process.env.HOME;
+  process.env.HOME = home;
+  assert.ok(searchDirs({ PATH: "/usr/bin" }, "linux", home).includes(path.join(home, ".local", "bin")));
+  process.env.HOME = saved;
+  // findCommand uses os.homedir(); check the PATH route directly.
+  assert.equal(findCommand("codextest", { PATH: path.dirname(tool) }, "linux"), tool);
+  assert.equal(findCommand("../codextest", { PATH: path.dirname(tool) }, "linux"), null);
+  assert.equal(findCommand("nothing-here-xyz", { PATH: path.dirname(tool) }, "linux"), null);
+  const env = childEnv({ PATH: "/usr/bin", PORT: "1234", HOSTNAME: "127.0.0.1", ELECTRON_RUN_AS_NODE: "1", HOST_VAULT: "/v", KEEP: "yes" });
+  assert.equal(env.PORT, undefined);
+  assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(env.HOST_VAULT, undefined);
+  assert.equal(env.KEEP, "yes");
+});
+
+test("requests from another site are refused", () => {
+  const make = (origin: string | null, host = "127.0.0.1:3847") =>
+    new Request("http://127.0.0.1:3847/api/agent", { method: "POST", headers: { ...(origin ? { origin } : {}), host } });
+  assert.equal(sameOrigin(make("http://127.0.0.1:3847")), true);
+  assert.equal(sameOrigin(make(null)), true);
+  assert.equal(sameOrigin(make("https://evil.example")), false);
+  process.env.HOST_DESKTOP = "1";
+  assert.equal(sameOrigin(make("http://evil.example:3847", "evil.example:3847")), false, "a rebound host name is refused");
+  assert.equal(sameOrigin(make("http://127.0.0.1:3847")), true);
+  delete process.env.HOST_DESKTOP;
+});
+
+test("Claude Code and Codex are listed as desktop only elsewhere", () => {
+  const file = { hostId: "x", claudeReady: true, codexReady: true };
+  const cli = { claude: { installed: true, signedIn: true }, codex: { installed: false, signedIn: false } };
+  const web = presentAccounts(file, { cli, cliAgents: false, usage: {}, waiting: {}, errors: {} });
+  for (const id of ["claude", "codex"]) {
+    const row = web.find((item) => item.id === id);
+    assert.equal(row?.available, false);
+    assert.equal(row?.signedIn, false);
+    assert.equal(row?.usage.summary, "Desktop app only");
+  }
+  const desktop = presentAccounts(file, { cli, cliAgents: true, usage: {}, waiting: {}, errors: {} });
+  assert.equal(desktop.find((item) => item.id === "claude")?.signedIn, true);
+  assert.equal(desktop.find((item) => item.id === "claude")?.name, "Claude Code");
+  const codex = desktop.find((item) => item.id === "codex");
+  assert.equal(codex?.installed, false);
+  assert.equal(codex?.usage.summary, "Not installed");
+  assert.equal(web.find((item) => item.id === "chatgpt")?.available, true);
+});
+
+// ---- A running agent, with stand-in tools that print what the real ones print.
+
+function standIn(dir: string, name: "claude" | "codex", mode: "ok" | "slow" = "ok") {
+  const script = `#!/usr/bin/env node
+const fs = require("fs");
+const args = process.argv.slice(2);
+const log = process.env.STANDIN_LOG;
+if (args[0] === "auth" || args[0] === "login") {
+  console.log(args[0] === "auth" ? JSON.stringify({ loggedIn: process.env.STANDIN_SIGNED !== "no" }) : "Logged in using ChatGPT");
+  process.exit(process.env.STANDIN_SIGNED === "no" ? 1 : 0);
+}
+let input = "";
+process.stdin.on("data", (c) => (input += c));
+process.stdin.on("end", async () => {
+  fs.appendFileSync(log, JSON.stringify({ name: ${JSON.stringify(name)}, args, input, cwd: process.cwd(), port: process.env.PORT || null }) + "\\n");
+  const out = (o) => console.log(JSON.stringify(o));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  ${
+    name === "claude"
+      ? `
+  const id = "11111111-2222-3333-4444-555555555555";
+  out({ type: "system", subtype: "init", session_id: id });
+  out({ type: "assistant", message: { content: [{ type: "text", text: "Reading the page." }, { type: "tool_use", id: "a", name: "Read", input: { file_path: process.cwd() + "/index.html" } }] } });
+  ${mode === "slow" ? "await sleep(60000);" : "await sleep(500);"}
+  fs.writeFileSync("made-by-claude.txt", input);
+  out({ type: "assistant", message: { content: [{ type: "tool_use", id: "b", name: "Write", input: { file_path: process.cwd() + "/made-by-claude.txt" } }, { type: "text", text: "Wrote the file." }] } });
+  out({ type: "result", subtype: "success", is_error: false, result: "Wrote the file.", session_id: id });`
+      : `
+  const id = "99999999-8888-7777-6666-555555555555";
+  out({ type: "thread.started", thread_id: id });
+  out({ type: "turn.started" });
+  out({ type: "item.started", item: { id: "i1", type: "command_execution", command: "ls", status: "in_progress" } });
+  ${mode === "slow" ? "await sleep(60000);" : "await sleep(500);"}
+  out({ type: "item.completed", item: { id: "i1", type: "command_execution", command: "ls", exit_code: 0, status: "completed" } });
+  fs.writeFileSync("made-by-codex.txt", input);
+  out({ type: "item.completed", item: { id: "i2", type: "file_change", changes: [{ path: process.cwd() + "/made-by-codex.txt", kind: "add" }] } });
+  out({ type: "item.completed", item: { id: "i3", type: "agent_message", text: "Created the file." } });
+  out({ type: "turn.completed", usage: {} });`
+  }
+});
+`;
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, script, { mode: 0o755 });
+}
+
+function setup(agent: "claude" | "codex") {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), "cli-vault-"));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "cli-bin-"));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "cli-proj-"));
+  const log = path.join(bin, "calls.log");
+  fs.writeFileSync(path.join(folder, "index.html"), "<h1>Hi</h1>");
+  process.env.HOST_VAULT = vault;
+  process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+  process.env.STANDIN_LOG = log;
+  process.env.PORT = "4321";
+  process.env.HOST_DESKTOP = "1";
+  delete process.env.STANDIN_SIGNED;
+  resetVault();
+  forgetCliState();
+  const project = addProject({ path: folder });
+  const chat: ChatDoc = { id: `chat-${agent}`, title: agent, projectId: project.id, status: "idle", messages: [], agent };
+  writeChat(chat);
+  return { vault, bin, folder, log, chat };
+}
+
+function teardown(bin: string) {
+  process.env.PATH = (process.env.PATH || "").replace(`${bin}${path.delimiter}`, "");
+  for (const key of ["HOST_VAULT", "STANDIN_LOG", "STANDIN_SIGNED", "PORT", "HOST_DESKTOP"]) delete process.env[key];
+  forgetCliState();
+}
+
+const calls = (log: string) => fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { args: string[]; input: string; cwd: string; port: string | null });
+
+for (const agent of ["claude", "codex"] as const) {
+  test(`${agent} works in the project folder, streams into the window, and continues the conversation`, { skip: !posix }, async () => {
+    const { bin, folder, log } = setup(agent);
+    standIn(bin, agent);
+    const id = `chat-${agent}`;
+
+    const first = runCliAgent({ chatId: id, prompt: "Make a file; with $weird `chars`" });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const midway = readChat(id);
+    assert.equal(midway.status, "working", "the window shows it is working while the agent runs");
+    const live = midway.messages[midway.messages.length - 1];
+    assert.equal(live.live, true);
+    assert.ok(live.steps.length >= 1, "a step is visible before the run ends");
+    await first;
+
+    const done = readChat(id);
+    assert.equal(done.status, "idle");
+    assert.deepEqual(done.messages.map((message) => message.role), ["user", "assistant"]);
+    const answer = done.messages[1];
+    assert.equal(answer.live, false);
+    assert.equal(answer.by, agent === "claude" ? "Claude Code" : "Codex");
+    assert.match(answer.text, agent === "claude" ? /Wrote the file\./ : /Created the file\./);
+    assert.ok(answer.steps.length >= 2);
+    assert.ok(done.session && done.session.agent === agent && done.session.id.length > 8, "the conversation id is kept");
+    const file = path.join(folder, agent === "claude" ? "made-by-claude.txt" : "made-by-codex.txt");
+    assert.equal(fs.readFileSync(file, "utf8"), "Make a file; with $weird `chars`", "the prompt arrives intact through stdin");
+
+    const [firstCall] = calls(log).filter((call) => call.input.startsWith("Make"));
+    assert.equal(fs.realpathSync(firstCall.cwd), fs.realpathSync(folder), "it ran in the project folder");
+    assert.equal(firstCall.port, null, "the app's own server port is not passed on");
+    assert.equal(firstCall.args.includes("--resume"), false);
+    assert.equal(firstCall.args.some((arg) => arg.includes("weird")), false, "nothing the person typed is on the command line");
+
+    await runCliAgent({ chatId: id, prompt: "Now change it" });
+    const second = calls(log).filter((call) => call.input === "Now change it")[0];
+    assert.ok(second.args.includes(done.session!.id), "the follow-up resumes the same conversation");
+    assert.equal(readChat(id).messages.length, 4);
+    teardown(bin);
+  });
+
+  test(`${agent} can be stopped, and what it wrote stays`, { skip: !posix }, async () => {
+    const { bin } = setup(agent);
+    standIn(bin, agent, "slow");
+    const id = `chat-${agent}`;
+    const run = runCliAgent({ chatId: id, prompt: "Take your time" });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.equal(stopCliAgent(id), true);
+    await run;
+    const chat = readChat(id);
+    assert.equal(chat.status, "idle");
+    const answer = chat.messages[1];
+    assert.equal(answer.live, false);
+    assert.ok(answer.steps.some((step) => step.label === "Stopped"));
+    assert.equal(stopCliAgent(id), false, "nothing is left to stop");
+    teardown(bin);
+  });
+}
+
+test("a second message waits while the first is still running", { skip: !posix }, async () => {
+  const { bin } = setup("claude");
+  standIn(bin, "claude", "slow");
+  const run = runCliAgent({ chatId: "chat-claude", prompt: "One" });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await assert.rejects(runCliAgent({ chatId: "chat-claude", prompt: "Two" }), (error: unknown) => error instanceof CliAgentError && error.code === "busy");
+  stopCliAgent("chat-claude");
+  await run;
+  teardown(bin);
+});
+
+test("a missing, signed-out or disallowed agent says what to do and writes nothing", { skip: !posix }, async () => {
+  const { bin } = setup("codex");
+  const id = "chat-codex";
+  await assert.rejects(runCliAgent({ chatId: id, prompt: "Hi" }), (error: unknown) => error instanceof CliAgentError && /not installed/.test(error.message));
+  standIn(bin, "codex");
+  forgetCliState();
+  process.env.STANDIN_SIGNED = "no";
+  await assert.rejects(runCliAgent({ chatId: id, prompt: "Hi" }), (error: unknown) => error instanceof CliAgentError && error.code === "not_signed_in" && /not signed in/.test(error.message));
+  delete process.env.STANDIN_SIGNED;
+  forgetCliState();
+  delete process.env.HOST_DESKTOP;
+  await assert.rejects(runCliAgent({ chatId: id, prompt: "Hi" }), (error: unknown) => error instanceof CliAgentError && error.code === "not_available");
+  assert.equal(cliAgentsEnabled({}), false);
+  process.env.HOST_DESKTOP = "1";
+  writeChat({ ...readChat(id), projectId: null });
+  await assert.rejects(runCliAgent({ chatId: id, prompt: "Hi" }), (error: unknown) => error instanceof CliAgentError && error.code === "no_folder");
+  assert.equal(readChat(id).messages.length, 0, "refusals leave the window untouched");
+  teardown(bin);
+});
+
+test("a window left working by a closed app is settled", () => {
+  const { bin } = setup("claude");
+  writeChat({
+    id: "orphan",
+    title: "Orphan",
+    projectId: null,
+    status: "working",
+    agent: "claude",
+    messages: [{ id: "m", role: "assistant", text: "", at: "now", steps: [], live: true }],
+  });
+  settleOrphans(listChats());
+  const chat = readChat("orphan");
+  assert.equal(chat.status, "idle");
+  assert.equal(chat.messages[0].live, false);
+  assert.match(chat.messages[0].text, /closed before this finished/);
+  teardown(bin);
+});

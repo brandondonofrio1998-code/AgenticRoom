@@ -119,6 +119,18 @@ export function Workspace() {
     return () => window.clearInterval(timer);
   }, [accounts, loadAccounts]);
 
+  // While Claude Code or Codex is working in a window, its steps arrive in the vault as it goes.
+  const anyWorking = Boolean(state?.chats.some((chat) => chat.status === "working")) || busyChatId !== null;
+  useEffect(() => {
+    if (!anyWorking) return;
+    const canvasId = state?.canvas.id;
+    const timer = window.setInterval(() => {
+      load(canvasId).catch(() => undefined);
+    }, 900);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyWorking, load]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = state?.settings.theme || "phosphor";
   }, [state?.settings.theme]);
@@ -314,6 +326,14 @@ export function Workspace() {
     }
   }
 
+  async function stopChat(chatId: string) {
+    try {
+      await request("/api/agent", { method: "DELETE", body: JSON.stringify({ chatId }) });
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not stop that run.");
+    }
+  }
+
   async function passAlong(from: string, to: string) {
     if (!state) return;
     await request("/api/nodes", {
@@ -367,7 +387,7 @@ export function Workspace() {
   }
 
   const accountHooks: AccountHooks | undefined = accountsReady
-    ? { accounts, onAccounts: setAccounts, onUseLocal: (chatId) => void setChatAccount(chatId, "") }
+    ? { accounts, onAccounts: setAccounts, onUseLocal: (chatId) => void setChatAccount(chatId, ""), onStop: (chatId) => void stopChat(chatId) }
     : undefined;
   const activeProject = state.projects.find((project) => project.id === activeProjectId) || state.projects[0] || null;
 
@@ -512,7 +532,9 @@ export function Workspace() {
                     >
                       <span className="block truncate text-sm">{chat.title}</span>
                       <span className="block truncate text-[11px] text-muted-foreground">
-                        {account ? `${account.name}${account.signedIn ? "" : " · not signed in"}` : "Local worker"}
+                        {account
+                          ? `${account.name}${account.signedIn ? "" : !account.available ? " · desktop app only" : account.installed === false ? " · not installed" : " · not signed in"}`
+                          : "Local worker"}
                       </span>
                     </button>
                   </li>
@@ -822,12 +844,14 @@ function AccountPicker({
         onChange={(event) => onChange(event.target.value)}
       >
         <option value="">Local worker</option>
-        {accounts.filter((account) => account.id !== "cursor").map((account) => (
-          <option key={account.id} value={account.id}>
-            {account.name}
-            {account.signedIn ? "" : " (not signed in)"}
-          </option>
-        ))}
+        {accounts
+          .filter((account) => account.id !== "cursor" && (account.available || account.id === chat?.agent))
+          .map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.name}
+              {account.available ? (account.signedIn ? "" : account.installed === false ? " (not installed)" : " (not signed in)") : " (desktop app only)"}
+            </option>
+          ))}
         {chat?.agent && !accounts.some((account) => account.id === chat.agent) && (
           <option value={chat.agent}>{chat.agent}</option>
         )}

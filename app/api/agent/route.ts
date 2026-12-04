@@ -1,11 +1,14 @@
 import { NotSignedInError, runAgent } from "@/lib/agent/run";
+import { CliAgentError, stopCliAgent } from "@/lib/agent/cli-run";
 import { jsonError } from "@/lib/http";
+import { sameOrigin } from "@/lib/origin";
 import { readSettings, readState } from "@/lib/vault";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
+    if (!sameOrigin(request)) return jsonError(new Error("That request did not come from AgenticRoom."), 403);
     const body = await request.json();
     const prompt = String(body.prompt || "").trim();
     if (!prompt) throw new Error("Write a prompt first.");
@@ -18,9 +21,24 @@ export async function POST(request: Request) {
     });
     return Response.json(await readState(String(body.canvasId || "")));
   } catch (error) {
+    if (error instanceof CliAgentError) {
+      return Response.json({ error: error.message, code: error.code }, { status: 409 });
+    }
     if (error instanceof NotSignedInError) {
       return Response.json({ error: error.message, code: "not_signed_in" }, { status: 409 });
     }
+    return jsonError(error);
+  }
+}
+
+/** Stops the Claude Code or Codex run in a window. */
+export async function DELETE(request: Request) {
+  try {
+    if (!sameOrigin(request)) return jsonError(new Error("That request did not come from AgenticRoom."), 403);
+    const body = await request.json();
+    stopCliAgent(String(body.chatId || ""));
+    return Response.json({ ok: true });
+  } catch (error) {
     return jsonError(error);
   }
 }

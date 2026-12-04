@@ -1,17 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SignInControls } from "@/components/host/accounts";
 import { MiniMarkdown } from "@/components/host/markdown";
-import type { AccountPublic, CanvasNode, HostState } from "@/lib/types";
+import type { AccountPublic, CanvasNode, HostState, Step } from "@/lib/types";
 
 export type AccountHooks = {
   accounts: AccountPublic[];
   onAccounts: (accounts: AccountPublic[]) => void;
   onUseLocal: (chatId: string) => void;
+  onStop: (chatId: string) => void;
 };
 
 export function NodeBody({
@@ -121,22 +122,40 @@ function ChatBody({
 }) {
   const chat = state.chats.find((item) => item.id === node.chatId);
   const [draft, setDraft] = useState("");
+  const scroller = useRef<HTMLDivElement>(null);
   const others = state.canvas.nodes.filter((item) => item.kind === "chat" && item.id !== node.id);
+  const lastMessage = chat?.messages[chat.messages.length - 1];
+  const progress = `${chat?.messages.length}:${lastMessage?.text.length}:${lastMessage?.steps.length}`;
+  // Keep the newest words in view while an agent writes, unless the person scrolled up to read.
+  useEffect(() => {
+    const box = scroller.current;
+    if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 140) box.scrollTop = box.scrollHeight;
+  }, [progress]);
   if (!chat) return <Off label="This conversation is not in the vault." />;
   const last = chat.messages[chat.messages.length - 1];
+  const working = busy || chat.status === "working";
   const project = state.projects.find((item) => item.id === chat.projectId);
   const account = chat.agent ? accountHooks?.accounts.find((item) => item.id === chat.agent) : undefined;
   // Accounts load separately from the vault; until they arrive, do not claim either way.
   const blocked = Boolean(chat.agent && accountHooks && (!account || !account.signedIn));
   const speaker = account?.name || (chat.agent ? chat.agent : "Local worker");
+  const onThisComputer = chat.agent === "claude" || chat.agent === "codex";
+  const unavailable = Boolean(account && account.available === false);
+  const needsFolder = onThisComputer && !project;
 
   return (
     <div className="flex h-full flex-col">
-      <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
+      <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
         {chat.messages.length === 0 && !blocked && (
           <p className="text-[13px] leading-5 text-muted-foreground">
-            {chat.agent ? `${speaker} answers here` : "The local worker answers here"}
-            {project ? `, working in ${project.name}.` : ". Add a project to give it a folder to work in."}
+            {onThisComputer
+              ? project
+                ? `${speaker} runs on this computer and works in ${project.name}. It can read and change files there, and its steps show here as it goes.`
+                : `${speaker} runs on this computer and works inside a project folder. Add a project or choose a folder first.`
+              : chat.agent
+                ? `${speaker} answers here`
+                : "The local worker answers here"}
+            {!onThisComputer && (project ? `, working in ${project.name}.` : ". Add a project to give it a folder to work in.")}
           </p>
         )}
         {chat.messages.map((message) => (
@@ -144,31 +163,39 @@ function ChatBody({
             <p className="font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
               {message.role === "user" ? "You" : message.by || "Agent"}
             </p>
-            {message.role === "assistant" && message.steps.length > 0 && message.id === last?.id && (
-              <ol className="space-y-1">
-                {message.steps.map((step, index) => (
-                  <li key={`${message.id}-${index}`} className="text-[12px] text-muted-foreground">
-                    <span className="text-foreground">{step.label}</span>
-                    {step.detail ? ` · ${step.detail}` : ""}
-                  </li>
-                ))}
-              </ol>
+            {message.role === "assistant" && message.steps.length > 0 && (message.id === last?.id || message.live) && (
+              <StepList id={message.id} steps={message.steps} live={Boolean(message.live)} />
             )}
-            <p className="text-[13px] leading-5 whitespace-pre-wrap">{message.text}</p>
+            {message.text && <p className="text-[13px] leading-5 whitespace-pre-wrap">{message.text}</p>}
+            {message.live && (
+              <p className="text-[12px] text-primary" aria-live="polite">
+                {message.text || message.steps.length ? "Working…" : `${message.by || "Agent"} is starting…`}
+              </p>
+            )}
           </article>
         ))}
-        {busy && <p className="text-[12px] text-primary">Working…</p>}
+        {busy && !chat.messages.some((message) => message.live) && <p className="text-[12px] text-primary">Working…</p>}
         {blocked && accountHooks && (
           <div role="alert" className="space-y-2 border border-primary/60 bg-primary/5 p-3">
             <p className="font-heading text-base text-primary">
-              {account ? `${account.name} is not signed in` : "Checking this account…"}
+              {!account
+                ? "Checking this account…"
+                : unavailable
+                  ? `${account.name} runs in the desktop app`
+                  : account.installed === false
+                    ? `${account.name} is not installed`
+                    : `${account.name} is not signed in`}
             </p>
             {account && (
               <>
                 <p className="text-[12px] leading-5 text-muted-foreground">
-                  Messages here go to {account.name}. Sign in to send, or switch this window to the local worker.
+                  {unavailable
+                    ? `${account.name} runs as a program on a computer, so it cannot answer from a browser or a phone. Switch this window to another account.`
+                    : account.installed === false
+                      ? `Install ${account.name} to send from this window, or switch it to the local worker.`
+                      : `Messages here go to ${account.name}. Sign in to send, or switch this window to the local worker.`}
                 </p>
-                <SignInControls account={account} onChange={accountHooks.onAccounts} compact />
+                {!unavailable && <SignInControls account={account} onChange={accountHooks.onAccounts} compact />}
                 <Button size="sm" variant="ghost" onClick={() => accountHooks.onUseLocal(chat.id)}>
                   Use the local worker instead
                 </Button>
@@ -202,7 +229,7 @@ function ChatBody({
         onSubmit={(event) => {
           event.preventDefault();
           const prompt = draft.trim();
-          if (!prompt || busy || blocked || !node.chatId) return;
+          if (!prompt || working || blocked || !node.chatId) return;
           setDraft("");
           onSend(node.chatId, prompt);
         }}
@@ -216,16 +243,63 @@ function ChatBody({
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder={blocked ? `Sign in to ${account?.name || "this account"} to send` : `Message ${speaker}`}
+          placeholder={
+            blocked
+              ? unavailable
+                ? `${account?.name} is desktop only`
+                : account?.installed === false
+                  ? `Install ${account.name} to send`
+                  : `Sign in to ${account?.name || "this account"} to send`
+              : needsFolder
+                ? "Add a project folder first"
+                : `Message ${speaker}`
+          }
           rows={2}
           className="min-h-0 resize-none text-[13px]"
           aria-label={`Message ${chat.title}`}
         />
-        <Button type="submit" disabled={busy || blocked || !draft.trim()}>
-          Send
-        </Button>
+        {working && onThisComputer && accountHooks ? (
+          <Button type="button" variant="outline" onClick={() => node.chatId && accountHooks.onStop(node.chatId)}>
+            Stop
+          </Button>
+        ) : (
+          <Button type="submit" disabled={working || blocked || !draft.trim()}>
+            Send
+          </Button>
+        )}
       </form>
     </div>
+  );
+}
+
+/** What an agent did, newest last. Long runs fold into a count so the conversation stays readable. */
+function StepList({ id, steps, live }: { id: string; steps: Step[]; live: boolean }) {
+  const list = (items: Step[], offset: number) => (
+    <ol className="space-y-0.5">
+      {items.map((step, index) => (
+        <li key={`${id}-${offset + index}`} className="truncate text-[12px] text-muted-foreground" title={step.detail ? `${step.label} · ${step.detail}` : step.label}>
+          <span className="text-foreground">{step.label}</span>
+          {step.detail ? ` · ${step.detail}` : ""}
+        </li>
+      ))}
+    </ol>
+  );
+  if (steps.length <= 4) return list(steps, 0);
+  if (live) {
+    return (
+      <div className="space-y-0.5">
+        <p className="text-[11px] text-muted-foreground">{steps.length - 4} earlier steps</p>
+        {list(steps.slice(-4), steps.length - 4)}
+      </div>
+    );
+  }
+  return (
+    <details className="group">
+      <summary className="cursor-pointer text-[12px] text-muted-foreground select-none hover:text-foreground">
+        {steps.length} steps
+      </summary>
+      <div className="pt-1">{list(steps, 0)}</div>
+    </details>
   );
 }
 

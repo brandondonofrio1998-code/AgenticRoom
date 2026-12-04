@@ -64,22 +64,40 @@ export function SignInControls({
             {account.waiting ? `Restart ${account.name} sign-in` : busy ? "Opening…" : `Sign in with ${account.name}`}
           </Button>
         )}
-        {id === "claude" && !account.signedIn && (
+        {account.connect === "cli" && account.available && !account.signedIn && account.installed !== false && (
           <>
-            <Button size="sm" disabled={busy} onClick={() => void run({ action: "claude-login" })}>
-              Open Claude sign-in
+            <Button size="sm" disabled={busy} onClick={() => void run({ action: "cli-login", provider: id })}>
+              Open {account.name} sign-in
             </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "claude-check" })}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "cli-check", provider: id })}>
               Check again
             </Button>
           </>
         )}
-        {account.signedIn && !compact && id !== "cursor" && (
+        {account.connect === "cli" && account.available && account.installed === false && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "cli-check", provider: id })}>
+            Check again
+          </Button>
+        )}
+        {account.signedIn && !compact && id !== "cursor" && account.available && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "signout", provider: id })}>
             Sign out
           </Button>
         )}
       </div>
+      {account.connect === "cli" && account.available && account.installed === false && (
+        <p className="text-[11px] leading-4 text-muted-foreground">
+          Install {account.name} on this computer first, then choose Check again.{" "}
+          <a
+            className="text-primary underline"
+            href={id === "claude" ? "https://code.claude.com/docs/en/setup" : "https://developers.openai.com/codex/cli"}
+            target="_blank"
+            rel="noreferrer"
+          >
+            How to install
+          </a>
+        </p>
+      )}
       {id === "grok" && account.waiting && !account.signedIn && (
         <form
           className="space-y-1"
@@ -193,7 +211,7 @@ export function AccountsSection({
                       </select>
                     </label>
                   )}
-                  {account.id !== "cursor" && <SignInControls account={account} onChange={onChange} />}
+                  {account.id !== "cursor" && account.available && <SignInControls account={account} onChange={onChange} />}
                 </div>
               )}
             </li>
