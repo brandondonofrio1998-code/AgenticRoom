@@ -35,6 +35,7 @@ export function SettingsDialog({
     compatibleBaseUrl: string;
     compatibleModel: string;
     compatibleKey: string;
+    clearKey: boolean;
     plugins: PluginFlags;
     updateFeedUrl: string;
     theme: ThemeId;
@@ -45,6 +46,7 @@ export function SettingsDialog({
   const [baseUrl, setBaseUrl] = useState(state.settings.compatibleBaseUrl);
   const [model, setModel] = useState(state.settings.compatibleModel);
   const [key, setKey] = useState("");
+  const [clearKey, setClearKey] = useState(false);
   const [plugins, setPlugins] = useState<PluginFlags>(state.settings.plugins);
   const [theme, setTheme] = useState<ThemeId>(state.settings.theme);
   const themeRef = useRef<ThemeId>(state.settings.theme);
@@ -62,6 +64,7 @@ export function SettingsDialog({
         compatibleBaseUrl: baseUrl.trim(),
         compatibleModel: model.trim(),
         compatibleKey: key,
+        clearKey: clearKey && key === "",
         plugins,
         updateFeedUrl: state.settings.updateFeedUrl,
         theme: themeRef.current,
@@ -124,8 +127,13 @@ export function SettingsDialog({
                   type="password"
                   value={key}
                   onChange={(event) => setKey(event.target.value)}
-                  placeholder={state.settings.hasKey ? "Saved. Type a new key to replace it." : "Optional for a local model"}
+                  placeholder={clearKey ? "The saved key will be removed when you save." : state.settings.hasKey ? "Saved. Type a new key to replace it." : "Optional for a local model"}
                 />
+                {state.settings.hasKey && (
+                  <button type="button" className="text-xs underline" onClick={() => setClearKey((on) => !on)}>
+                    {clearKey ? "Keep the saved key" : "Remove the saved key"}
+                  </button>
+                )}
               </label>
             </div>
           )}

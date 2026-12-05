@@ -4,14 +4,20 @@ import { HOST_VERSION } from "@/lib/version";
 
 export const RELEASES_REPO = "brandondonofrio1998-code/AgenticRoom";
 const LATEST_RELEASE = `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`;
-const CACHE_MS = 30 * 60 * 1000;
+export const CACHE_MS = 30 * 60 * 1000;
+/** A failed check is retried soon: an offline start must not hide an update for half an hour. */
+export const FAILED_CACHE_MS = 30 * 1000;
 
 type Release = { tag_name?: string; body?: string | null; html_url?: string };
 
 let cached: { at: number; status: UpdateStatus } | null = null;
 
+export function forgetUpdateCheck(): void {
+  cached = null;
+}
+
 export async function checkUpdates(force = false): Promise<UpdateStatus> {
-  if (!force && cached && Date.now() - cached.at < CACHE_MS) return cached.status;
+  if (!force && cached && Date.now() - cached.at < (cached.status.state === "unreachable" ? FAILED_CACHE_MS : CACHE_MS)) return cached.status;
   const checkedAt = new Date().toISOString();
   let status: UpdateStatus;
   try {

@@ -30,15 +30,20 @@ export async function runAgent(input: {
   prompt: string;
   /** What to show as the message when the prompt carries extra instructions the person did not type. */
   shown?: string;
+  /** Work in this project for this turn only, without changing the window's own project. */
+  projectId?: string | null;
   settings: Settings;
 }): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
   const chat = readChat(input.chatId);
-  if (isCliAgent(chat.agent)) {
-    // Claude Code and Codex do the work themselves, in the project folder, and stream into the window.
-    await runCliAgent({ chatId: chat.id, prompt: input.prompt, shown: input.shown });
-    return { chat: readChat(chat.id), canvasId: input.canvasId, changed: [] };
-  }
-  return withChatLock(chat.id, () => runApiAgent(input));
+  // One answer at a time per window, claimed before anything is awaited, so two sends cannot both start.
+  return withChatLock(chat.id, async () => {
+    if (isCliAgent(chat.agent)) {
+      // Claude Code and Codex do the work themselves, in the project folder, and stream into the window.
+      await runCliAgent({ chatId: chat.id, prompt: input.prompt, shown: input.shown, projectId: input.projectId });
+      return { chat: readChat(chat.id), canvasId: input.canvasId, changed: [] };
+    }
+    return runApiAgent(input);
+  });
 }
 
 async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
@@ -50,7 +55,8 @@ async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ cha
     );
   }
   const projects = listProjects();
-  const project = projects.find((item) => item.id === chat.projectId) || projects[0] || null;
+  const wanted = input.projectId === undefined ? chat.projectId : input.projectId;
+  const project = projects.find((item) => item.id === wanted) || projects[0] || null;
   const folder = project ? projectRoot(project) : null;
   const htmlRelativePath = folder ? "site/index.html" : null;
   let html: string | null = null;

@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { isAgent } from "@/lib/accounts/secrets";
 import { jsonError } from "@/lib/http";
+import { foreignRequest } from "@/lib/origin";
 import type { CanvasNode, ChatDoc } from "@/lib/types";
 import { pulseCard } from "@/lib/agent/templates";
 import {
@@ -19,6 +20,8 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
+    const foreign = foreignRequest(request);
+    if (foreign) return foreign;
     const body = await request.json();
     const canvasId = String(body.canvasId || "");
     const kind = String(body.kind || "chat");
@@ -84,6 +87,8 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const foreign = foreignRequest(request);
+    if (foreign) return foreign;
     const body = await request.json();
     const title = String(body.title ?? "").replace(/\s+/g, " ").trim().slice(0, 48);
     if (!title) throw new Error("Give the window a name.");
@@ -100,6 +105,8 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
+    const foreign = foreignRequest(request);
+    if (foreign) return foreign;
     const body = await request.json();
     const canvas = body.edgeId
       ? dropEdge(String(body.canvasId || ""), String(body.edgeId))
