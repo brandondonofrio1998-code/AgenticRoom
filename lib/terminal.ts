@@ -1,4 +1,4 @@
-import { spawn } from "child_process";
+import { execFileSync, spawn } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -51,8 +51,21 @@ export function searchDirs(
     path.join(home, ".bun", "bin"),
   ];
   if (platform === "win32") {
-    if (env.APPDATA) extra.push(path.join(env.APPDATA, "npm"));
-    if (env.LOCALAPPDATA) extra.push(path.join(env.LOCALAPPDATA, "Programs", "claude"));
+    // The server may be started without APPDATA and friends, so fall back to the usual places.
+    const roaming = env.APPDATA || path.join(home, "AppData", "Roaming");
+    const local = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    extra.push(
+      path.join(roaming, "npm"),
+      path.join(local, "pnpm"),
+      path.join(local, "Programs", "claude"),
+      path.join(local, "Programs", "codex"),
+      path.join(local, "Microsoft", "WinGet", "Links"),
+      path.join(home, "scoop", "shims"),
+      path.join(env.ProgramFiles || "C:\\Program Files", "nodejs"),
+    );
+    for (const dir of [env.PNPM_HOME, env.NVM_SYMLINK, env.npm_config_prefix, env.NPM_CONFIG_PREFIX]) {
+      if (dir) extra.push(dir);
+    }
   } else {
     extra.push("/opt/homebrew/bin", "/usr/local/bin");
     try {
@@ -73,19 +86,44 @@ export function findCommand(
 ): string | null {
   if (!/^[a-z0-9.+_-]+$/i.test(name)) return null;
   const suffixes = platform === "win32" ? [".exe", ".cmd", ".bat"] : [""];
+  const usable = (candidate: string): boolean => {
+    try {
+      if (!fs.statSync(candidate).isFile()) return false;
+      if (platform !== "win32") fs.accessSync(candidate, fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // A path the person chose wins, e.g. CODEX_PATH=C:\Users\me\AppData\Roaming\npm\codex.cmd
+  const chosen = env[`${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_PATH`]?.trim().replace(/^"(.*)"$/, "$1");
+  if (chosen && path.isAbsolute(chosen) && usable(chosen)) return chosen;
+
   for (const dir of searchDirs(env, platform)) {
     for (const suffix of suffixes) {
       const candidate = path.join(dir, name + suffix);
-      try {
-        if (!fs.statSync(candidate).isFile()) continue;
-        if (platform !== "win32") fs.accessSync(candidate, fs.constants.X_OK);
-        return candidate;
-      } catch {
-        // Not here.
+      if (usable(candidate)) return candidate;
+    }
+  }
+
+  // Last resort on Windows: ask the system, which also knows about App Paths and shell aliases' targets.
+  if (platform === "win32" && platform === process.platform) {
+    try {
+      const out = execFileSync("where.exe", [name], { encoding: "utf8", timeout: 4000, windowsHide: true, env: childEnvBase(env) });
+      for (const line of out.split(/\r?\n/)) {
+        const found = line.trim();
+        if (/\.(exe|cmd|bat)$/i.test(found) && usable(found)) return found;
       }
+    } catch {
+      // Not found by the system either.
     }
   }
   return null;
+}
+
+function childEnvBase(env: Env): NodeJS.ProcessEnv {
+  return { ...env, Path: searchDirs(env).join(path.delimiter) } as unknown as NodeJS.ProcessEnv;
 }
 
 /**
