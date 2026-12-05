@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
 import { inside, safeId } from "@/lib/paths";
@@ -401,6 +402,13 @@ export function removeNode(canvasId: string, nodeId: string): CanvasDoc {
   return canvas;
 }
 
+/** Short ids stay readable; long ones keep a hash of the full pair so two long ids with one prefix cannot collide. */
+function edgeId(from: string, to: string): string {
+  const full = `edge-${from}-${to}`;
+  if (full.length <= 48) return full;
+  return `${full.slice(0, 39)}-${createHash("sha1").update(full).digest("hex").slice(0, 8)}`;
+}
+
 export function addEdge(canvasId: string, from: string, to: string): CanvasDoc {
   const canvas = readCanvas(canvasId);
   if (from === to) throw new Error("A flow needs two different chats.");
@@ -408,7 +416,7 @@ export function addEdge(canvasId: string, from: string, to: string): CanvasDoc {
   const target = canvas.nodes.find((node) => node.id === to && node.kind === "chat");
   if (!source || !target) throw new Error("Flows join two agent chats.");
   if (!canvas.edges.some((edge) => edge.from === from && edge.to === to)) {
-    canvas.edges.push({ id: `edge-${from}-${to}`.slice(0, 48), from, to });
+    canvas.edges.push({ id: edgeId(from, to), from, to });
   }
   writeJson(`canvases/${canvas.id}.json`, canvas);
   return canvas;

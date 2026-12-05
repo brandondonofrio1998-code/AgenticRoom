@@ -56,11 +56,13 @@ export function probeStdio(server: Resolved, timeoutMs = 45000): Promise<ProbeRe
     );
     const send = (message: unknown) => child.stdin?.write(JSON.stringify(message) + "\n");
     child.stdin?.on("error", () => undefined);
-    child.stderr?.on("data", (chunk: Buffer) => {
-      if (stderr.length < 4000) stderr += chunk.toString("utf8");
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      if (stderr.length < 4000) stderr += chunk;
     });
-    child.stdout?.on("data", (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      buffer += chunk;
       let at = buffer.indexOf("\n");
       while (at >= 0) {
         const line = buffer.slice(0, at).trim();
@@ -89,11 +91,26 @@ export function probeStdio(server: Resolved, timeoutMs = 45000): Promise<ProbeRe
   });
 }
 
-function sseJson(text: string): { id?: number; result?: unknown; error?: { message?: string } } | null {
+function isObject(value: unknown): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+type Reply = { id?: number; result?: unknown; error?: { message?: string } };
+
+/** The answer with this id, from a plain JSON body or a stream of "data:" events. Anything else gives null. */
+function sseJson(text: string, id: number): Reply | null {
   const trimmed = text.trim();
-  if (trimmed.startsWith("{")) return JSON.parse(trimmed);
-  for (const line of trimmed.split("\n")) {
-    if (line.startsWith("data:") && line.slice(5).trim().startsWith("{")) return JSON.parse(line.slice(5));
+  const candidates = trimmed.startsWith("{")
+    ? [trimmed]
+    : trimmed.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim());
+  for (const candidate of candidates) {
+    if (!candidate.startsWith("{")) continue;
+    try {
+      const message = JSON.parse(candidate) as Reply;
+      if (message.id === id) return message;
+    } catch {
+      continue;
+    }
   }
   return null;
 }
@@ -122,13 +139,19 @@ export async function probeHttp(server: Resolved, timeoutMs = 20000): Promise<Pr
     if (first.status === 401 || first.status === 403) return { ok: false, error: "The service refused that token." };
     if (!first.ok) return { ok: false, error: `The service answered ${first.status}.` };
     const session = first.headers.get("mcp-session-id") || undefined;
-    const hello = sseJson(await first.text());
+    const hello = sseJson(await first.text(), 1);
+    if (hello?.error) return { ok: false, error: String(hello.error.message || "The service refused.") };
+    // A page that merely answers 200 (a login page, a docs site) is not an MCP server.
+    if (!hello || !isObject(hello.result)) return { ok: false, error: "That address answered, but it is not an MCP server." };
     const name = (hello?.result as { serverInfo?: { name?: string } } | undefined)?.serverInfo?.name || server.name;
     await post({ jsonrpc: "2.0", method: "notifications/initialized" }, session).then((r) => r.text()).catch(() => "");
     const second = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, session);
     if (!second.ok) return { ok: false, error: `The service answered ${second.status}.` };
-    const list = sseJson(await second.text());
+    const list = sseJson(await second.text(), 2);
     if (list?.error) return { ok: false, error: String(list.error.message || "The service refused.") };
+    if (!list || !isObject(list.result) || !Array.isArray((list.result as { tools?: unknown }).tools)) {
+      return { ok: false, error: "That address answered, but it did not list any tools the way an MCP server does." };
+    }
     return { ok: true, tools: toolNames(list?.result), server: name };
   } catch (error) {
     return { ok: false, error: error instanceof Error && error.name === "TimeoutError" ? "The service did not answer in time." : "Could not reach the service." };

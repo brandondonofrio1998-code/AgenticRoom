@@ -78,6 +78,7 @@ export function Workspace() {
   const [panesReady, setPanesReady] = useState(false);
   const [speaking, setSpeaking] = useState<Record<string, { chatId: string | null }>>({});
   const roomStop = useRef<Record<string, boolean>>({});
+  const roomRunning = useRef<Record<string, boolean>>({});
   const [layout, setLayout] = useState<Record<string, WindowLayout>>({});
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -379,12 +380,18 @@ export function Workspace() {
         try {
           // An agent the person is talking to in its own window finishes that first; then it joins in.
           for (let wait = 0; ; wait += 1) {
+            if (roomStop.current[roomId]) break;
             try {
+              roomRunning.current[roomId] = true;
               await roomCall({ action: "turn", roomId, chatId });
               break;
             } catch (err) {
-              if (!(err instanceof RequestError && err.code === "busy") || wait >= 90 || roomStop.current[roomId]) throw err;
+              const busy = err instanceof RequestError && err.code === "busy";
+              if (busy && roomStop.current[roomId]) break;
+              if (!busy || wait >= 90) throw err;
               await new Promise((resolve) => window.setTimeout(resolve, 2000));
+            } finally {
+              roomRunning.current[roomId] = false;
             }
           }
           setPreviewNonce((value) => value + 1);
@@ -422,8 +429,10 @@ export function Workspace() {
 
   async function stopRoom(roomId: string) {
     roomStop.current[roomId] = true;
+    // While the room is only waiting for the agent's own chat to finish, there is no room run to stop;
+    // stopping then would end the person's direct conversation with that agent.
     const chatId = speaking[roomId]?.chatId;
-    if (chatId) await stopChat(chatId);
+    if (chatId && roomRunning.current[roomId]) await stopChat(chatId);
   }
 
   async function deleteChat(chatId: string) {

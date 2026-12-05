@@ -262,9 +262,12 @@ export function startCli(
   const feed = (line: string) => {
     for (const event of parseCliLine(agent, line, input.cwd)) onEvent(event);
   };
-  child.stdout?.on("data", (chunk: Buffer) => {
+  // A character can arrive split across two chunks; setEncoding keeps the half until the rest comes.
+  child.stdout?.setEncoding("utf8");
+  child.stderr?.setEncoding("utf8");
+  child.stdout?.on("data", (chunk: string) => {
     bump();
-    buffer += chunk.toString("utf8");
+    buffer += chunk;
     let at = buffer.indexOf("\n");
     while (at >= 0) {
       feed(buffer.slice(0, at));
@@ -272,9 +275,9 @@ export function startCli(
       at = buffer.indexOf("\n");
     }
   });
-  child.stderr?.on("data", (chunk: Buffer) => {
+  child.stderr?.on("data", (chunk: string) => {
     bump();
-    if (stderr.length < 4000) stderr += chunk.toString("utf8");
+    if (stderr.length < 4000) stderr += chunk;
   });
   child.stdin?.on("error", () => undefined);
   child.stdin?.end(input.prompt);
@@ -318,9 +321,11 @@ export function runTool(
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
-    const take = (chunk: Buffer) => {
-      if (output.length < 4000) output += chunk.toString("utf8");
+    const take = (chunk: string) => {
+      if (output.length < 4000) output += chunk;
     };
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", take);
     child.stderr?.on("data", take);
     const timer = setTimeout(() => {
