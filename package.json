@@ -10,7 +10,8 @@
     "test": "node --experimental-strip-types --import ./tests/register.mjs --test tests/host.test.ts tests/cli.test.ts tests/connectors.test.ts tests/review-fixes.test.ts tests/audit-fixes.test.ts tests/followup-fixes.test.ts tests/update-check.test.ts tests/reveal.test.ts tests/project-files.test.ts tests/attachments.test.ts",
     "desktop": "electron desktop/main.mjs",
     "pack:desktop": "next build && node scripts/pack-desktop.mjs",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "test:vm": "bash scripts/vm-test/run.sh"
   },
   "main": "desktop/main.mjs",
   "dependencies": {

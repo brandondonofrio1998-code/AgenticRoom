@@ -81,11 +81,24 @@ async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ cha
     const name = accountName(chat.agent);
     const steps: { label: string; detail: string }[] = [];
     const asked = project ? `${projectSnapshot(project, folder)}\n\n${input.prompt}` : input.prompt;
-    const spoken = await replyWithAccount(chat.agent, asked, "", history, images);
+    let spoken: { connected: boolean; text: string | null };
+    let failure = "";
+    try {
+      spoken = await replyWithAccount(chat.agent, asked, "", history, images);
+    } catch (error) {
+      // A dropped connection or a refused picture must not lose what the person wrote: keep the
+      // message (and its pictures) in the chat and say why there was no answer.
+      const raw = error instanceof Error ? error.message : "";
+      if (/cannot look at pictures/i.test(raw)) throw error;
+      failure = /fetch failed|timed out|timeout|aborted|ENOTFOUND|ECONN|EAI_AGAIN/i.test(raw) || !raw
+        ? `Could not reach ${name}. Check your internet connection and try again.`
+        : raw;
+      spoken = { connected: true, text: null };
+    }
     if (!spoken.connected) {
       throw new NotSignedInError(`${name} is not signed in. Sign in from this window, or switch it to the local worker.`);
     }
-    steps.push(spoken.text ? { label: `Asked ${name}`, detail: "Signed-in account" } : { label: `${name} did not answer`, detail: "Nothing was changed" });
+    steps.push(spoken.text ? { label: `Asked ${name}`, detail: "Signed-in account" } : { label: `${name} did not answer`, detail: failure || "Nothing was changed" });
     const stamp = () => new Date().toISOString();
     const latest = readChat(chat.id);
     const done: ChatDoc = {
@@ -97,7 +110,7 @@ async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ cha
         {
           id: nodeId("assistant"),
           role: "assistant",
-          text: spoken.text || `${name} did not answer. Try again, or check the account in the list.`,
+          text: spoken.text || failure || `${name} did not answer. Try again, or check the account in the list.`,
           at: stamp(),
           steps,
           by: name,

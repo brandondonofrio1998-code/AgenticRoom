@@ -41,11 +41,25 @@ function waitFor(url) {
   });
 }
 
+// The window's layout and open windows live in the page's localStorage, which belongs to one
+// origin, port included. A random port each launch would forget them every time, so ask for the
+// same port first and only fall back to a free one when something else is using it.
+const PREFERRED_PORT = 47831;
+
+async function stablePort() {
+  const free = await new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.once("error", () => resolve(false));
+    probe.listen(PREFERRED_PORT, "127.0.0.1", () => probe.close(() => resolve(true)));
+  });
+  return free ? PREFERRED_PORT : freePort();
+}
+
 async function startPackagedServer() {
   const root = path.join(process.resourcesPath, "standalone");
   const serverJs = path.join(root, "server.js");
   if (!fs.existsSync(serverJs)) throw new Error("The packaged server is missing.");
-  const port = await freePort();
+  const port = await stablePort();
   const vault = path.join(app.getPath("userData"), "vault");
   fs.mkdirSync(vault, { recursive: true });
   const logPath = path.join(app.getPath("userData"), "server.log");
