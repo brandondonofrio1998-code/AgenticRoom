@@ -62,11 +62,59 @@ export function resetVault(): string {
   const accounts = fs.existsSync(accountsFile) ? fs.readFileSync(accountsFile) : null;
   const connectorsFile = path.join(dest, "connectors.json");
   const connectors = fs.existsSync(connectorsFile) ? fs.readFileSync(connectorsFile) : null;
-  fs.rmSync(dest, { recursive: true, force: true });
-  ensureVault();
-  if (accounts) fs.writeFileSync(accountsFile, accounts, { mode: 0o600 });
-  if (connectors) fs.writeFileSync(connectorsFile, connectors, { mode: 0o600 });
+  // Build the replacement beside the vault first, so a failure while building leaves the old vault in place.
+  const fresh = `${dest}.new-${process.pid}`;
+  const old = `${dest}.old-${process.pid}`;
+  fs.rmSync(fresh, { recursive: true, force: true });
+  fs.rmSync(old, { recursive: true, force: true });
+  try {
+    fs.cpSync(seedRoot(), fresh, { recursive: true });
+    removeSampleContent(fresh);
+    if (accounts) fs.writeFileSync(path.join(fresh, "accounts.json"), accounts, { mode: 0o600 });
+    if (connectors) fs.writeFileSync(path.join(fresh, "connectors.json"), connectors, { mode: 0o600 });
+  } catch (error) {
+    fs.rmSync(fresh, { recursive: true, force: true });
+    throw error;
+  }
+  if (fs.existsSync(dest)) fs.renameSync(dest, old);
+  try {
+    fs.renameSync(fresh, dest);
+  } catch (error) {
+    if (fs.existsSync(old)) fs.renameSync(old, dest);
+    fs.rmSync(fresh, { recursive: true, force: true });
+    throw error;
+  }
+  fs.rmSync(old, { recursive: true, force: true });
   return dest;
+}
+
+/** Writes through a temporary file and renames it, so a crash mid-write never leaves half a file behind. */
+function writeAtomic(file: string, contents: string, mode?: number): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temp, contents, mode === undefined ? undefined : { mode });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+/** Reads every file in a folder as JSON, leaving out any that is unreadable so one bad file cannot break the app. */
+function readEach<T>(folder: string, suffix: string, relative: (name: string) => string): T[] {
+  const dir = inside(ensureVault(), folder);
+  if (!fs.existsSync(dir)) return [];
+  const out: T[] = [];
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith(suffix)) continue;
+    try {
+      out.push(readJson<T>(relative(name)));
+    } catch {
+      // A damaged file is skipped; it stays on disk for the person to inspect.
+    }
+  }
+  return out;
 }
 
 export function readJson<T>(relativePath: string): T {
@@ -74,10 +122,9 @@ export function readJson<T>(relativePath: string): T {
   return JSON.parse(fs.readFileSync(file, "utf8")) as T;
 }
 
-export function writeJson(relativePath: string, value: unknown): void {
+export function writeJson(relativePath: string, value: unknown, mode?: number): void {
   const file = inside(ensureVault(), relativePath);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
+  writeAtomic(file, JSON.stringify(value, null, 2) + "\n", mode);
 }
 
 export function readText(relativePath: string): string {
@@ -85,13 +132,16 @@ export function readText(relativePath: string): string {
 }
 
 export function writeText(relativePath: string, contents: string): void {
-  const file = inside(ensureVault(), relativePath);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, contents);
+  writeAtomic(inside(ensureVault(), relativePath), contents);
 }
 
 export function readSettings(): Settings {
-  const raw = readJson<Partial<Settings>>("settings.json");
+  let raw: Partial<Settings> = {};
+  try {
+    raw = readJson<Partial<Settings>>("settings.json");
+  } catch {
+    // A damaged settings file falls back to the defaults instead of stopping the app.
+  }
   return {
     provider: isProvider(raw.provider) ? raw.provider : "local",
     compatibleBaseUrl: raw.compatibleBaseUrl || "",
@@ -108,7 +158,7 @@ export function publicSettings(settings: Settings): SettingsPublic {
   return { ...rest, hasKey: compatibleKey.length > 0 };
 }
 
-export function saveSettings(patch: Partial<Settings> & { compatibleKey?: string }): Settings {
+export function saveSettings(patch: Partial<Settings> & { compatibleKey?: string; clearKey?: boolean }): Settings {
   const current = readSettings();
   const next: Settings = {
     ...current,
@@ -120,22 +170,18 @@ export function saveSettings(patch: Partial<Settings> & { compatibleKey?: string
     theme: isTheme(patch.theme) ? patch.theme : current.theme,
     compatibleKey: current.compatibleKey,
   };
-  if (patch.compatibleKey && patch.compatibleKey !== "••••••••") {
+  if (patch.clearKey === true) next.compatibleKey = "";
+  else if (patch.compatibleKey && patch.compatibleKey !== "••••••••") {
     next.compatibleKey = patch.compatibleKey;
   }
-  writeJson("settings.json", next);
+  // The file can hold an API key, so only the person's own account may read it.
+  writeJson("settings.json", next, 0o600);
   return next;
 }
 
 export function listCanvases(): { id: string; name: string }[] {
-  const dir = inside(ensureVault(), "canvases");
-  return fs
-    .readdirSync(dir)
-    .filter((name) => name.endsWith(".json"))
-    .map((name) => {
-      const doc = readJson<CanvasDoc>(`canvases/${name}`);
-      return { id: doc.id, name: doc.name };
-    })
+  return readEach<CanvasDoc>("canvases", ".json", (name) => `canvases/${name}`)
+    .map((doc) => ({ id: doc.id, name: doc.name }))
     .sort((a, b) => Number(isMain(b.id)) - Number(isMain(a.id)) || a.name.localeCompare(b.name));
 }
 
@@ -179,12 +225,7 @@ export function saveLayout(input: {
 }
 
 export function listChats(): ChatDoc[] {
-  const dir = inside(ensureVault(), "chats");
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir)
-    .filter((name) => name.endsWith(".json"))
-    .map((name) => readJson<ChatDoc>(`chats/${name}`));
+  return readEach<ChatDoc>("chats", ".json", (name) => `chats/${name}`);
 }
 
 export function readChat(id: string): ChatDoc {
@@ -196,12 +237,7 @@ export function writeChat(chat: ChatDoc): void {
 }
 
 export function listRooms(): RoomDoc[] {
-  const dir = inside(ensureVault(), "rooms");
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir)
-    .filter((name) => name.endsWith(".json"))
-    .map((name) => readJson<RoomDoc>(`rooms/${name}`));
+  return readEach<RoomDoc>("rooms", ".json", (name) => `rooms/${name}`);
 }
 
 export function readRoom(id: string): RoomDoc {
@@ -243,7 +279,11 @@ export function listProjects(): ProjectDoc[] {
   for (const name of fs.readdirSync(root)) {
     const marker = path.join(root, name, "project.json");
     if (!fs.existsSync(marker)) continue;
-    projects.push(readJson<ProjectDoc>(`projects/${name}/project.json`));
+    try {
+      projects.push(readJson<ProjectDoc>(`projects/${name}/project.json`));
+    } catch {
+      // A damaged project file is skipped.
+    }
   }
   return projects;
 }
@@ -328,7 +368,12 @@ export function listNotes(): NoteDoc[] {
     .readdirSync(dir)
     .filter((name) => name.endsWith(".md"))
     .map((name) => {
-      const body = readText(`notes/${name}`);
+      let body = "";
+      try {
+        body = readText(`notes/${name}`);
+      } catch {
+        return { path: `notes/${name}`, title: name.replace(/\.md$/, ""), body: "" };
+      }
       const heading = body.match(/^#\s+(.+)$/m)?.[1] || name.replace(/\.md$/, "");
       return { path: `notes/${name}`, title: heading, body };
     });
@@ -476,14 +521,23 @@ export function removeSampleContent(dest: string): void {
   if (fs.existsSync(canvasDir)) {
     const fieldNotes = path.join(canvasDir, "field-notes.json");
     if (fs.existsSync(fieldNotes)) {
-      const doc = JSON.parse(fs.readFileSync(fieldNotes, "utf8")) as CanvasDoc;
-      const own = doc.nodes.filter((node) => !isSampleNode(node, removedChats));
-      if (own.length === 0) fs.rmSync(fieldNotes, { force: true });
+      try {
+        const doc = JSON.parse(fs.readFileSync(fieldNotes, "utf8")) as CanvasDoc;
+        const own = doc.nodes.filter((node) => !isSampleNode(node, removedChats));
+        if (own.length === 0) fs.rmSync(fieldNotes, { force: true });
+      } catch {
+        // Leave a damaged canvas file alone.
+      }
     }
     for (const name of fs.readdirSync(canvasDir)) {
       if (!name.endsWith(".json")) continue;
       const file = path.join(canvasDir, name);
-      const doc = JSON.parse(fs.readFileSync(file, "utf8")) as CanvasDoc;
+      let doc: CanvasDoc;
+      try {
+        doc = JSON.parse(fs.readFileSync(file, "utf8")) as CanvasDoc;
+      } catch {
+        continue;
+      }
       const kept = doc.nodes.filter((node) => !isSampleNode(node, removedChats));
       const keptIds = new Set(kept.map((node) => node.id));
       doc.nodes = kept;

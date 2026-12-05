@@ -54,7 +54,7 @@ export function settleOrphans(chats: ChatDoc[]): void {
 }
 
 /** `shown` is what the window displays as the person's message when the agent is sent more than they typed. */
-export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string }): Promise<void> {
+export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null }): Promise<void> {
   const chat = readChat(input.chatId);
   const agent = chat.agent as CliAgent;
   const name = CLI_NAMES[agent];
@@ -72,7 +72,8 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
     throw new CliAgentError(`${accountName(agent)} is not signed in. Sign in from this window, or switch it to the local worker.`, "not_signed_in");
   }
   const projects = listProjects();
-  const project = projects.find((item) => item.id === chat.projectId) || null;
+  const wanted = input.projectId === undefined ? chat.projectId : input.projectId;
+  const project = projects.find((item) => item.id === wanted) || null;
   const folder = project ? projectRoot(project) : null;
   if (!project || !folder || !fs.existsSync(folder)) {
     throw new CliAgentError(`${name} works inside a project folder. Add a project, or choose a folder, then try again.`, "no_folder");

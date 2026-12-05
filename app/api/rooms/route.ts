@@ -1,13 +1,13 @@
 import { randomUUID } from "crypto";
 import { accountName, isConnected } from "@/lib/accounts/connect";
-import { NotSignedInError, runAgent } from "@/lib/agent/run";
+import { ChatBusyError, NotSignedInError, runAgent } from "@/lib/agent/run";
 import { CliAgentError, isRunning } from "@/lib/agent/cli-run";
 import { isCliAgent } from "@/lib/agent/cli";
 import { jsonError } from "@/lib/http";
 import { sameOrigin } from "@/lib/origin";
 import { MESSAGE_CHARS, roomPrompt, shownTurn, type Speaker } from "@/lib/rooms";
 import type { ChatDoc, RoomDoc } from "@/lib/types";
-import { listChats, listProjects, listRooms, projectRoot, readChat, readRoom, readSettings, readState, removeRoom, writeChat, writeRoom } from "@/lib/vault";
+import { listChats, listProjects, listRooms, projectRoot, readChat, readRoom, readSettings, readState, removeRoom, writeRoom } from "@/lib/vault";
 
 export const dynamic = "force-dynamic";
 
@@ -68,6 +68,7 @@ export async function POST(request: Request) {
     throw new Error("Unknown conversation action.");
   } catch (error) {
     if (error instanceof CliAgentError) return Response.json({ error: error.message, code: error.code }, { status: 409 });
+    if (error instanceof ChatBusyError) return Response.json({ error: error.message, code: "busy" }, { status: 409 });
     if (error instanceof NotSignedInError) return Response.json({ error: error.message, code: "not_signed_in" }, { status: 409 });
     return jsonError(error);
   }
@@ -110,9 +111,7 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string): Promis
   const speaker = (item: ChatDoc): Speaker => ({ chatId: item.id, title: item.title, account: accountName(item.agent!) });
   const project = listProjects().find((item) => item.id === (room.projectId || chat.projectId)) || null;
   // The agent works in the room's project, so a window with no project of its own still has a folder.
-  if (project && chat.projectId !== project.id) {
-    writeChat({ ...chat, projectId: project.id });
-  }
+  // It is for this turn only: the window's own project stays as it was, so direct chats later use that one.
   const prompt = roomPrompt({
     room,
     me: speaker(chat),
@@ -125,7 +124,7 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string): Promis
   if (!isCliAgent(chat.agent) && !isConnected(chat.agent)) {
     throw new NotSignedInError(`${accountName(chat.agent)} is not signed in. Sign in from the agent's window.`);
   }
-  await runAgent({ chatId: chat.id, canvasId, prompt, shown: shownTurn(room, latest.text), settings: readSettings() });
+  await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, shown: shownTurn(room, latest.text), settings: readSettings() });
   const after = readChat(chat.id);
   const reply = [...after.messages].reverse().find((message) => message.role === "assistant");
   const fresh = readRoom(room.id);
