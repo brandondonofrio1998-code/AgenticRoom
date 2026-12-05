@@ -272,23 +272,25 @@ export function UpdateDialog({
         : `You're on ${update.current}`;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85vh] grid-rows-none flex-col overflow-hidden sm:max-w-2xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{checking ? "Checking…" : headline}</DialogTitle>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
           <DialogDescription className="whitespace-pre-line">
             {update.notes || "AgenticRoom compares this copy with the latest GitHub release."}
           </DialogDescription>
-        </DialogHeader>
-        <p className="text-[13px] text-muted-foreground">
+        </div>
+        <p className="shrink-0 text-[13px] text-muted-foreground">
           Installed {update.current}
           {update.latest ? ` · Latest release ${update.latest}` : ""}
         </p>
         {update.state === "available" ? (
-          <p className="text-[13px] text-muted-foreground">
+          <p className="shrink-0 text-[13px] text-muted-foreground">
             The Windows app downloads it in the background and asks to restart. On a Mac, the app offers the disk image.
           </p>
         ) : null}
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           {update.state === "available" && update.url ? (
             <Button variant="outline" asChild>
               <a href={update.url} target="_blank" rel="noreferrer">
