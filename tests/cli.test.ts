@@ -131,6 +131,18 @@ test("tools are found in the usual install folders even with a bare PATH", { ski
   assert.equal(env.KEEP, "yes");
 });
 
+test("Windows install folders are searched even without APPDATA, and CODEX_PATH wins", () => {
+  const home = "C:\\Users\\brand";
+  const dirs = searchDirs({ Path: "C:\\Windows" }, "win32", home);
+  assert.ok(dirs.some((dir) => /AppData.Roaming.npm$/.test(dir)), "npm's global bin");
+  assert.ok(dirs.some((dir) => /AppData.Local.pnpm$/.test(dir)), "pnpm's global bin");
+  const tool = path.join(os.tmpdir(), `codexpath-${process.pid}.tool`);
+  fs.writeFileSync(tool, "x", { mode: 0o755 });
+  assert.equal(findCommand("codex", { PATH: "/nowhere", CODEX_PATH: tool }, "linux"), tool);
+  assert.equal(findCommand("codex", { PATH: "/nowhere", CODEX_PATH: "relative/codex" }, "linux"), null);
+  fs.rmSync(tool);
+});
+
 test("requests from another site are refused", () => {
   const make = (origin: string | null, host = "127.0.0.1:3847") =>
     new Request("http://127.0.0.1:3847/api/agent", { method: "POST", headers: { ...(origin ? { origin } : {}), host } });
