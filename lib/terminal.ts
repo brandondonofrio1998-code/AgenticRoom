@@ -42,7 +42,9 @@ export function searchDirs(
   platform: NodeJS.Platform = process.platform,
   home: string = os.homedir(),
 ): string[] {
-  const dirs = (env.PATH || env.Path || "").split(path.delimiter).filter(Boolean);
+  // The Node.js that ships inside the app comes first, so agents never need to find or fake one.
+  const bundled = env.HOST_NODE_DIR && fs.existsSync(env.HOST_NODE_DIR) ? [env.HOST_NODE_DIR] : [];
+  const dirs = [...bundled, ...(env.PATH || env.Path || "").split(path.delimiter).filter(Boolean)];
   // Tests that need a tool to be missing set this, so a copy installed on the machine cannot be found.
   if (env.HOST_SEARCH_PATH_ONLY === "1") return dirs;
   const extra = [

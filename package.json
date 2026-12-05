@@ -1,6 +1,6 @@
 {
   "name": "agenticroom",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack -p 3847 -H 0.0.0.0",
@@ -74,6 +74,14 @@
       {
         "from": "seed",
         "to": "standalone/seed"
+      },
+      {
+        "from": "build/node/${os}-${arch}",
+        "to": "node",
+        "filter": [
+          "node",
+          "node.exe"
+        ]
       }
     ],
     "mac": {

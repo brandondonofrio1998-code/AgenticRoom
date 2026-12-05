@@ -58,6 +58,7 @@ async function startPackagedServer() {
       NODE_ENV: "production",
       HOSTNAME: "127.0.0.1",
       HOST_DESKTOP: "1",
+      HOST_NODE_DIR: path.join(process.resourcesPath, "node"),
       PORT: String(port),
       HOST_VAULT: vault,
     },

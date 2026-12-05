@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SignInControls } from "@/components/host/accounts";
+import { useStickToBottom } from "@/components/host/stick-to-bottom";
 import { MiniMarkdown } from "@/components/host/markdown";
 import type { AccountPublic, CanvasNode, HostState, Step } from "@/lib/types";
 
@@ -117,14 +118,10 @@ function ChatBody({
 }) {
   const chat = state.chats.find((item) => item.id === node.chatId);
   const [draft, setDraft] = useState("");
-  const scroller = useRef<HTMLDivElement>(null);
   const lastMessage = chat?.messages[chat.messages.length - 1];
   const progress = `${chat?.messages.length}:${lastMessage?.text.length}:${lastMessage?.steps.length}`;
   // Keep the newest words in view while an agent writes, unless the person scrolled up to read.
-  useEffect(() => {
-    const box = scroller.current;
-    if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 140) box.scrollTop = box.scrollHeight;
-  }, [progress]);
+  const scroll = useStickToBottom(progress, lastMessage?.role === "user" ? chat?.messages.length : undefined);
   if (!chat) return <Off label="this agent is not in the vault." />;
   const last = chat.messages[chat.messages.length - 1];
   const working = busy || chat.status === "working";
@@ -139,7 +136,7 @@ function ChatBody({
 
   return (
     <div className="flex h-full flex-col">
-      <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
+      <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
         {chat.messages.length === 0 && !blocked && (
           <p className="text-[13px] leading-5 text-muted-foreground">
             {onThisComputer

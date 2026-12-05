@@ -131,6 +131,18 @@ test("tools are found in the usual install folders even with a bare PATH", { ski
   assert.equal(env.KEEP, "yes");
 });
 
+test("the Node.js inside the app is searched first and handed to agents", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bundled-node-"));
+  fs.writeFileSync(path.join(dir, "node"), "#!/bin/sh\n", { mode: 0o755 });
+  const env = { PATH: "/usr/bin", HOST_NODE_DIR: dir };
+  assert.equal(searchDirs(env, "linux", "/home/x")[0], dir);
+  assert.equal(childEnv(env).PATH?.split(path.delimiter)[0], dir);
+  assert.equal(findCommand("node", env, "linux"), path.join(dir, "node"));
+  // A folder that does not exist is ignored.
+  assert.notEqual(searchDirs({ PATH: "/usr/bin", HOST_NODE_DIR: path.join(dir, "missing") }, "linux", "/home/x")[0], path.join(dir, "missing"));
+  fs.rmSync(dir, { recursive: true });
+});
+
 test("Windows install folders are searched even without APPDATA, and CODEX_PATH wins", () => {
   const home = "C:\\Users\\brand";
   const dirs = searchDirs({ Path: "C:\\Windows" }, "win32", home);
