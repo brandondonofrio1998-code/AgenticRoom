@@ -1,17 +1,13 @@
 import { app, dialog, shell } from "electron";
 import updater from "electron-updater";
+import fs from "node:fs";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { freeName, newer, pickDmg } from "./update-check.mjs";
 
 const REPO = "brandondonofrio1998-code/AgenticRoom";
 const SIX_HOURS = 6 * 60 * 60 * 1000;
-
-function newer(latest, current) {
-  const a = latest.split(".").map(Number);
-  const b = current.split(".").map(Number);
-  for (let i = 0; i < 3; i += 1) {
-    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
-  }
-  return false;
-}
 
 function startWindowsUpdates(getWindow, log) {
   const { autoUpdater } = updater;
@@ -35,10 +31,40 @@ function startWindowsUpdates(getWindow, log) {
   setInterval(check, SIX_HOURS);
 }
 
-// Unsigned Mac apps cannot replace themselves, so the Mac build offers the new disk image instead.
+// Unsigned Mac apps cannot replace themselves. The Mac build tells you a new version is out, downloads the
+// right disk image to Downloads, and opens it, so the only step left is dragging the app into Applications.
+async function downloadDmg(asset, getWindow) {
+  const dir = app.getPath("downloads");
+  const file = path.join(dir, freeName(asset.name, (name) => fs.existsSync(path.join(dir, name))));
+  const partial = `${file}.part`;
+  const response = await fetch(asset.browser_download_url, { headers: { "User-Agent": "AgenticRoom" } });
+  if (!response.ok || !response.body) throw new Error(`download answered ${response.status}`);
+  const total = Number(response.headers.get("content-length")) || asset.size || 0;
+  let received = 0;
+  const source = Readable.fromWeb(response.body);
+  source.on("data", (chunk) => {
+    received += chunk.length;
+    const win = getWindow();
+    if (win && total) win.setProgressBar(Math.min(received / total, 0.99));
+  });
+  try {
+    await pipeline(source, fs.createWriteStream(partial));
+    fs.renameSync(partial, file);
+  } catch (error) {
+    fs.rmSync(partial, { force: true });
+    throw error;
+  } finally {
+    getWindow()?.setProgressBar(-1);
+  }
+  return file;
+}
+
 function startMacUpdates(getWindow, log) {
   let offered = "";
+  let busy = false;
   const check = async () => {
+    if (busy) return;
+    busy = true;
     try {
       const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
         headers: { Accept: "application/vnd.github+json", "User-Agent": "AgenticRoom" },
@@ -48,21 +74,45 @@ function startMacUpdates(getWindow, log) {
       const latest = String(release.tag_name || "").replace(/^v/, "");
       if (!latest || latest === offered || !newer(latest, app.getVersion())) return;
       offered = latest;
-      const flavor = process.arch === "arm64" ? "mac-apple-silicon" : "mac-intel";
-      const asset = (release.assets || []).find((item) => item.name.includes(flavor) && item.name.endsWith(".dmg"));
+      const asset = pickDmg(release, process.arch);
       const { response: choice } = await dialog.showMessageBox(getWindow(), {
         type: "info",
-        buttons: ["Download", "Later"],
+        buttons: [asset ? "Download and open" : "Open download page", "Later"],
         defaultId: 0,
         cancelId: 1,
         title: "Update AgenticRoom",
         message: `AgenticRoom ${latest} is available.`,
-        detail:
-          "Open the disk image, then drag AgenticRoom into Applications and replace the old copy. If macOS blocks the new copy, use Open Anyway in System Settings > Privacy & Security. Your files stay where they are.",
+        detail: asset
+          ? "AgenticRoom downloads it to your Downloads folder and opens it. Then drag AgenticRoom into Applications and choose Replace. Your files stay where they are."
+          : "Open the release page to download it.",
       });
-      if (choice === 0) await shell.openExternal(asset?.browser_download_url || release.html_url);
+      if (choice !== 0) {
+        offered = "";
+        return;
+      }
+      if (!asset) {
+        await shell.openExternal(release.html_url);
+        return;
+      }
+      try {
+        const file = await downloadDmg(asset, getWindow);
+        const failure = await shell.openPath(file);
+        if (failure) throw new Error(failure);
+        shell.showItemInFolder(file);
+      } catch (error) {
+        log(`update download failed: ${error.message}`);
+        await dialog.showMessageBox(getWindow(), {
+          type: "warning",
+          title: "Update AgenticRoom",
+          message: "The download did not finish.",
+          detail: "It opens in your browser instead.",
+        });
+        await shell.openExternal(asset.browser_download_url);
+      }
     } catch (error) {
       log(`update check failed: ${error.message}`);
+    } finally {
+      busy = false;
     }
   };
   check();
