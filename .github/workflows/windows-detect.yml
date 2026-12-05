@@ -1,0 +1,31 @@
+# Checks, on a real Windows machine, that AgenticRoom finds an npm-installed Codex.
+name: Windows detection
+
+on:
+  pull_request:
+    paths:
+      - lib/terminal.ts
+      - lib/agent/cli.ts
+      - tests/windows-detect.test.ts
+      - .github/workflows/windows-detect.yml
+  workflow_dispatch:
+
+jobs:
+  codex:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Codex the way a person does
+        run: npm install -g @openai/codex
+      - name: Show where it landed
+        shell: pwsh
+        run: |
+          where.exe codex
+          codex --version
+      - run: npm ci
+      - name: Detection tests
+        run: node --experimental-strip-types --import ./tests/register.mjs --test tests/windows-detect.test.ts
