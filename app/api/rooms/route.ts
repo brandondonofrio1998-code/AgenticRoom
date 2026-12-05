@@ -45,6 +45,11 @@ export async function POST(request: Request) {
       writeRoom({ ...room, title });
       return done();
     }
+    if (body.action === "project") {
+      const project = listProjects().find((item) => item.id === body.projectId) || null;
+      writeRoom({ ...room, projectId: project?.id ?? null });
+      return done();
+    }
     if (body.action === "members") {
       writeRoom({ ...room, members: validMembers(body.members) });
       return done();

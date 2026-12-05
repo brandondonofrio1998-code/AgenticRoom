@@ -18,6 +18,7 @@ export function RoomBody({
   onSay,
   onRound,
   onMembers,
+  onProject,
   onStop,
   onOpenAgent,
 }: {
@@ -29,6 +30,7 @@ export function RoomBody({
   onSay: (roomId: string, text: string) => void;
   onRound: (roomId: string) => void;
   onMembers: (roomId: string, members: string[]) => void;
+  onProject: (roomId: string, projectId: string | null) => void;
   onStop: (roomId: string) => void;
   onOpenAgent: (chatId: string) => void;
 }) {
@@ -47,21 +49,22 @@ export function RoomBody({
   const nameOf = (agent?: string) => accounts.find((item) => item.id === agent)?.name || agent || "No account";
   const speaker = speaking?.chatId ? state.chats.find((chat) => chat.id === speaking.chatId) : null;
   const busy = Boolean(speaking);
-  const project = state.projects.find((item) => item.id === room.projectId);
 
   return (
     <div className="flex h-full flex-col">
-      <div className="space-y-1.5 border-b px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="space-y-2.5 border-b bg-muted/20 px-3 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-14 shrink-0 text-[11px] tracking-wide text-muted-foreground uppercase">Agents</span>
           {members.map((chat) => (
-            <span key={chat.id} className="inline-flex items-center gap-1 border border-border bg-background/60 px-1.5 py-0.5 text-[11px]">
+            <span key={chat.id} className="inline-flex items-center gap-1.5 border border-border bg-background/70 py-0.5 pr-1 pl-2 text-[12px]">
               <button type="button" className="hover:text-primary" title="Open this agent's own window. It is the same agent." onClick={() => onOpenAgent(chat.id)}>
                 {chat.title} <span className="text-muted-foreground">· {nameOf(chat.agent)}</span>
               </button>
               <button
                 type="button"
                 aria-label={`Remove ${chat.title} from this conversation`}
-                className="text-muted-foreground hover:text-destructive"
+                title="Take out of this conversation (the agent keeps its window)"
+                className="p-0.5 text-muted-foreground hover:text-destructive"
                 disabled={busy}
                 onClick={() => onMembers(room.id, room.members.filter((id) => id !== chat.id))}
               >
@@ -69,30 +72,42 @@ export function RoomBody({
               </button>
             </span>
           ))}
-          <label className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-            <span className="sr-only">Add an agent to this conversation</span>
-            <select
-              aria-label="Add an agent to this conversation"
-              className="border border-dashed border-border bg-transparent px-1 py-0.5 text-foreground"
-              value=""
-              disabled={busy}
-              onChange={(event) => {
-                if (event.target.value) onMembers(room.id, [...room.members, event.target.value]);
-              }}
-            >
-              <option value="">+ Add an agent</option>
-              {addable.map((chat) => (
-                <option key={chat.id} value={chat.id} disabled={!chat.agent}>
-                  {chat.title}
-                  {chat.agent ? ` · ${nameOf(chat.agent)}` : " · choose an account first"}
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            aria-label="Add an agent to this conversation"
+            className="border border-dashed border-border bg-transparent px-1.5 py-0.5 text-[12px] text-foreground"
+            value=""
+            disabled={busy || addable.length === 0}
+            onChange={(event) => {
+              if (event.target.value) onMembers(room.id, [...room.members, event.target.value]);
+            }}
+          >
+            <option value="">{addable.length === 0 && state.chats.length > 0 ? "Everyone is here" : state.chats.length === 0 ? "Create an agent window first" : "+ Add an agent"}</option>
+            {addable.map((chat) => (
+              <option key={chat.id} value={chat.id} disabled={!chat.agent}>
+                {chat.title}
+                {chat.agent ? ` · ${nameOf(chat.agent)}` : " · choose an account first"}
+              </option>
+            ))}
+          </select>
         </div>
-        <p className="text-[11px] text-muted-foreground">
-          {project ? `Project: ${project.name}.` : "No project attached."} These are your open agent windows: the same agents, with the same memory, as when you message them directly. Everyone answers in turn; start with @name to speak to one.
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-14 shrink-0 text-[11px] tracking-wide text-muted-foreground uppercase">Project</span>
+          <select
+            aria-label="Project for this conversation"
+            className="border border-border bg-background/70 px-1.5 py-0.5 text-[12px] text-foreground"
+            value={room.projectId || ""}
+            disabled={busy}
+            onChange={(event) => onProject(room.id, event.target.value || null)}
+          >
+            <option value="">No project</option>
+            {state.projects.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <span className="text-[11px] text-muted-foreground">Agents work in this project&apos;s folder. Start a message with @name to talk to one agent.</span>
+        </div>
       </div>
       <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
         {room.messages.length === 0 && (

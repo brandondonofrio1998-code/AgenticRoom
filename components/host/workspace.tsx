@@ -322,6 +322,14 @@ export function Workspace() {
     }
   }
 
+  async function setRoomProject(roomId: string, projectId: string | null) {
+    try {
+      await roomCall({ action: "project", roomId, projectId });
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not change the conversation's project.");
+    }
+  }
+
   /** Each member answers in turn. Stop ends the round after the agent that is speaking. */
   async function runRound(roomId: string, only?: string[]) {
     const room = state?.rooms.find((item) => item.id === roomId);
@@ -556,6 +564,10 @@ export function Workspace() {
           ready={accountsReady}
           onChange={(agent) => void setChatAccount(pane.chatId, agent)}
           onOpenRoom={(roomId) => reveal({ id: `room:${roomId}`, kind: "room", roomId })}
+          onJoinRoom={(roomId) => {
+            const room = state.rooms.find((item) => item.id === roomId);
+            if (room) void setRoomMembers(roomId, [...room.members, pane.chatId]);
+          }}
         />
       ) : (
         <p className="text-[10px] tracking-widest text-muted-foreground uppercase">{paneKind(state, pane)}</p>
@@ -575,6 +587,7 @@ export function Workspace() {
           onSay: (roomId, text) => void sayInRoom(roomId, text),
           onRound: (roomId) => void runRound(roomId),
           onMembers: (roomId, members) => void setRoomMembers(roomId, members),
+          onProject: (roomId, projectId) => void setRoomProject(roomId, projectId),
           onStop: (roomId) => void stopRoom(roomId),
           onOpenAgent: (chatId) => reveal({ id: `chat:${chatId}`, kind: "chat", chatId }),
         }}
@@ -1049,6 +1062,7 @@ function AccountPicker({
   ready,
   onChange,
   onOpenRoom,
+  onJoinRoom,
 }: {
   state: HostState;
   chatId: string;
@@ -1056,6 +1070,7 @@ function AccountPicker({
   ready: boolean;
   onChange: (agent: string) => void;
   onOpenRoom: (roomId: string) => void;
+  onJoinRoom: (roomId: string) => void;
 }) {
   const rooms = state.rooms.filter((room) => room.members.includes(chatId));
   const chat = state.chats.find((item) => item.id === chatId);
@@ -1097,6 +1112,23 @@ function AccountPicker({
         <span className="truncate">In {room.title}</span>
       </button>
     ))}
+    {chat?.agent && state.rooms.some((room) => !room.members.includes(chatId)) && (
+      <select
+        aria-label={`Add ${chat.title} to a conversation`}
+        className="border border-dashed border-border bg-transparent px-1.5 py-0.5 text-[11px] text-muted-foreground"
+        value=""
+        onChange={(event) => event.target.value && onJoinRoom(event.target.value)}
+      >
+        <option value="">+ Add to a conversation</option>
+        {state.rooms
+          .filter((room) => !room.members.includes(chatId))
+          .map((room) => (
+            <option key={room.id} value={room.id}>
+              {room.title}
+            </option>
+          ))}
+      </select>
+    )}
     </div>
   );
 }
@@ -1124,6 +1156,7 @@ function PaneBody({
     onSay: (roomId: string, text: string) => void;
     onRound: (roomId: string) => void;
     onMembers: (roomId: string, members: string[]) => void;
+    onProject: (roomId: string, projectId: string | null) => void;
     onStop: (roomId: string) => void;
     onOpenAgent: (chatId: string) => void;
   };
@@ -1138,6 +1171,7 @@ function PaneBody({
         onSay={roomHooks.onSay}
         onRound={roomHooks.onRound}
         onMembers={roomHooks.onMembers}
+        onProject={roomHooks.onProject}
         onStop={roomHooks.onStop}
         onOpenAgent={roomHooks.onOpenAgent}
       />

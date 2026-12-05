@@ -295,7 +295,7 @@ export function Desk({
   const dragging = live !== null;
 
   return (
-    <div ref={area} className={`stage-grid relative min-h-0 min-w-0 flex-1 overflow-hidden ${dragging ? "select-none" : ""}`}>
+    <div ref={area} className={`stage-grid isolate relative min-h-0 min-w-0 flex-1 overflow-hidden ${dragging ? "select-none" : ""}`}>
       {windows.map((win) => {
         const saved = layout[win.id];
         if (!saved || !bounds) return null;
