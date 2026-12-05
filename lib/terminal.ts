@@ -43,6 +43,8 @@ export function searchDirs(
   home: string = os.homedir(),
 ): string[] {
   const dirs = (env.PATH || env.Path || "").split(path.delimiter).filter(Boolean);
+  // Tests that need a tool to be missing set this, so a copy installed on the machine cannot be found.
+  if (env.HOST_SEARCH_PATH_ONLY === "1") return dirs;
   const extra = [
     path.join(home, ".local", "bin"),
     path.join(home, ".claude", "local"),
@@ -184,10 +186,12 @@ export function runProcess(
   return new Promise((resolve) => {
     const child = spawn(bin, args, { cwd, shell: false, env: process.env });
     let output = "";
-    const take = (chunk: Buffer) => {
+    const take = (chunk: string) => {
       if (output.length > 8000) return;
-      output += chunk.toString("utf8");
+      output += chunk;
     };
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", take);
     child.stderr.on("data", take);
     const timer = setTimeout(() => {

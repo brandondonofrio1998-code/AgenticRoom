@@ -139,7 +139,7 @@ test("Windows install folders are searched even without APPDATA, and CODEX_PATH 
   const tool = path.join(os.tmpdir(), `codexpath-${process.pid}.tool`);
   fs.writeFileSync(tool, "x", { mode: 0o755 });
   assert.equal(findCommand("codex", { PATH: "/nowhere", CODEX_PATH: tool }, "linux"), tool);
-  assert.equal(findCommand("codex", { PATH: "/nowhere", CODEX_PATH: "relative/codex" }, "linux"), null);
+  assert.equal(findCommand("codex", { PATH: "/nowhere", CODEX_PATH: "relative/codex", HOST_SEARCH_PATH_ONLY: "1" }, "linux"), null);
   fs.rmSync(tool);
 });
 
@@ -318,7 +318,12 @@ test("a second message waits while the first is still running", { skip: !posix }
 });
 
 test("a missing, signed-out or disallowed agent says what to do and writes nothing", { skip: !posix }, async () => {
+  const originalPath = process.env.PATH;
   const { bin } = setup("codex");
+  // Only the test's own folder (plus the system basics) is searched, so a real Codex on this machine cannot be found.
+  process.env.HOST_SEARCH_PATH_ONLY = "1";
+  process.env.PATH = [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter);
+
   const id = "chat-codex";
   await assert.rejects(runCliAgent({ chatId: id, prompt: "Hi" }), (error: unknown) => error instanceof CliAgentError && /not installed/.test(error.message));
   standIn(bin, "codex");
@@ -335,6 +340,8 @@ test("a missing, signed-out or disallowed agent says what to do and writes nothi
   await assert.rejects(runCliAgent({ chatId: id, prompt: "Hi" }), (error: unknown) => error instanceof CliAgentError && error.code === "no_folder");
   assert.equal(readChat(id).messages.length, 0, "refusals leave the window untouched");
   teardown(bin);
+  delete process.env.HOST_SEARCH_PATH_ONLY;
+  process.env.PATH = originalPath;
 });
 
 test("a window left working by a closed app is settled", () => {
