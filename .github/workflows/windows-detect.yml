@@ -19,11 +19,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # The runner puts npm's prefix in C:\npm\prefix; a normal install uses %APPDATA%\npm.
       - name: Install Codex the way a person does
-        run: npm install -g @openai/codex
+        shell: pwsh
+        run: npm install -g --prefix "$env:APPDATA\npm" @openai/codex
       - name: Show where it landed
         shell: pwsh
         run: |
+          $env:Path = "$env:APPDATA\npm;$env:Path"
           where.exe codex
           codex --version
       - run: npm ci
