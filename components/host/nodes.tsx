@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SignInControls } from "@/components/host/accounts";
 import { useStickToBottom } from "@/components/host/stick-to-bottom";
 import { MiniMarkdown } from "@/components/host/markdown";
+import { ProjectFiles } from "@/components/host/project-files";
 import type { AccountPublic, CanvasNode, HostState, Step } from "@/lib/types";
 
 export type AccountHooks = {
@@ -77,14 +78,7 @@ export function NodeBody({
     return (
       <div className="flex h-full flex-col gap-2 overflow-auto p-3">
         <p className="text-[13px] leading-5 text-muted-foreground">{project.summary}</p>
-        <ul className="space-y-1 font-mono text-[12px]">
-          {files.map((file) => (
-            <li key={file.path} className="truncate text-foreground">
-              {file.name}
-            </li>
-          ))}
-          {files.length === 0 && <li className="text-muted-foreground">No files yet.</li>}
-        </ul>
+        <ProjectFiles projectId={project.id} files={files} truncated={files.length >= 400} />
       </div>
     );
   }

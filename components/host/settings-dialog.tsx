@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { bridge, managerName } from "@/components/host/reveal";
 import type { HostState, PluginFlags, ProviderId, ThemeId, UpdateStatus } from "@/lib/types";
 
 const COLORS: { id: ThemeId; label: string; ink: string; glow: string }[] = [
@@ -75,6 +76,21 @@ export function SettingsDialog({
       setError(err instanceof Error ? err.message : "Could not save settings.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function openVault() {
+    setError(null);
+    try {
+      const desktop = bridge();
+      if (desktop?.showInFolder) {
+        if (!(await desktop.showInFolder(state.vaultPath))) throw new Error("Could not open the data folder.");
+        return;
+      }
+      const response = await fetch("/api/vault/open", { method: "POST" });
+      if (!response.ok) throw new Error(((await response.json()) as { error?: string }).error || "Could not open the data folder.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open the data folder.");
     }
   }
 
@@ -184,8 +200,16 @@ export function SettingsDialog({
               </label>
             ))}
           </fieldset>
+          <div className="space-y-1.5">
+            <p className="text-[12px] leading-5 break-all text-muted-foreground">
+              Everything AgenticRoom keeps (notes, conversations, projects made inside it) lives in one data folder, called the vault: {state.vaultPath}
+            </p>
+            <Button type="button" size="sm" variant="outline" onClick={() => void openVault()}>
+              Open data folder in {managerName()}
+            </Button>
+          </div>
           <p className="text-[12px] leading-5 text-muted-foreground">
-            Updates compare this copy with the latest GitHub release. Vault: {state.vaultPath}
+            Updates compare this copy with the latest GitHub release.
           </p>
           {confirmReset && (
             <p role="alert" className="text-[13px] leading-5 text-destructive">

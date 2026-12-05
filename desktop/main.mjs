@@ -118,6 +118,40 @@ ipcMain.handle("agenticroom:choose-folder", async (event) => {
   return result.filePaths[0];
 });
 
+// The page asks to show a file or folder in Finder or Explorer; only this app's own pages may ask.
+ipcMain.handle("agenticroom:show-in-folder", async (event, fullPath) => {
+  const sender = event.senderFrame?.url || "";
+  if (!sender.startsWith(serverUrl)) return false;
+  if (typeof fullPath !== "string" || !path.isAbsolute(fullPath) || fullPath.includes("\0")) return false;
+  try {
+    const stat = fs.statSync(fullPath);
+    if (stat.isDirectory()) return (await shell.openPath(fullPath)) === "";
+    shell.showItemInFolder(fullPath);
+    return true;
+  } catch {
+    return false;
+  }
+});
+
+// Files that run as programs are never launched from the app; the page can only show them in their folder.
+const PROGRAM_TYPES = new Set([
+  ".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".ps1", ".psm1", ".vbs", ".vbe", ".wsf", ".lnk", ".reg", ".cpl", ".hta",
+  ".app", ".command", ".sh", ".bash", ".zsh", ".pkg", ".dmg", ".jar", ".desktop", ".appimage", ".run", ".workflow", ".terminal",
+]);
+
+ipcMain.handle("agenticroom:open-file", async (event, fullPath) => {
+  const sender = event.senderFrame?.url || "";
+  if (!sender.startsWith(serverUrl)) return false;
+  if (typeof fullPath !== "string" || !path.isAbsolute(fullPath) || fullPath.includes("\0")) return false;
+  try {
+    const stat = fs.statSync(fullPath);
+    if (!stat.isDirectory() && PROGRAM_TYPES.has(path.extname(fullPath).toLowerCase())) return false;
+    return (await shell.openPath(fullPath)) === "";
+  } catch {
+    return false;
+  }
+});
+
 function desktopLog(line) {
   try {
     fs.appendFileSync(path.join(app.getPath("userData"), "desktop.log"), `${new Date().toISOString()} ${line}\n`);

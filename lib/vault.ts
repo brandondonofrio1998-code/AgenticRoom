@@ -468,11 +468,21 @@ function walk(
     if (entry.isDirectory()) {
       if (limits.depth >= 6 || SKIPPED_DIRS.has(entry.name) || entry.name.startsWith(".")) continue;
       walk(absolute, root, visit, { ...limits, depth: limits.depth + 1 });
+      // An empty folder would otherwise be invisible, so a new folder shows up as "name/".
+      if (isEmptyDir(absolute)) visit(`${path.relative(root, absolute).replace(/\\/g, "/")}/`);
       continue;
     }
     if (!entry.isFile()) continue;
     limits.count.value += 1;
     visit(path.relative(root, absolute).replace(/\\/g, "/"));
+  }
+}
+
+function isEmptyDir(dir: string): boolean {
+  try {
+    return fs.readdirSync(dir).length === 0;
+  } catch {
+    return false;
   }
 }
 

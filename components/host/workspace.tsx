@@ -7,14 +7,19 @@ import {
   MessageSquarePlus,
   PanelLeft,
   PanelLeftClose,
+  Pencil,
   Plug,
   Plus,
   RefreshCw,
   Search,
   Settings,
+  Trash2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ShowInFolderButton } from "@/components/host/reveal";
+import { addDroppedFolders, dragHasFiles, ProjectFiles, REFRESH_EVENT } from "@/components/host/project-files";
 import {
   Dialog,
   DialogContent,
@@ -142,6 +147,36 @@ export function Workspace() {
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anyWorking, load]);
+
+  // Project panels ask for a reload after they make or add a file.
+  const canvasIdRef = useRef<string | undefined>(undefined);
+  canvasIdRef.current = state?.canvas.id;
+  useEffect(() => {
+    const onRefresh = () => void load(canvasIdRef.current).catch(() => undefined);
+    // A file dropped anywhere else must not make the window navigate to it; a dropped folder becomes a project.
+    const onDragOver = (event: DragEvent) => {
+      if (dragHasFiles(event)) event.preventDefault();
+    };
+    const onDrop = (event: DragEvent) => {
+      if (event.defaultPrevented || !dragHasFiles(event)) return;
+      event.preventDefault();
+      const items = Array.from(event.dataTransfer?.items || []);
+      const folders = Array.from(event.dataTransfer?.files || []).filter((_, index) => items[index]?.webkitGetAsEntry?.()?.isDirectory);
+      if (folders.length === 0) {
+        setBanner("Open a project, then drop files onto its file list to add them.");
+        return;
+      }
+      addDroppedFolders(folders).then(setBanner, (err: unknown) => setBanner(err instanceof Error ? err.message : "Could not add that folder."));
+    };
+    window.addEventListener(REFRESH_EVENT, onRefresh);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [load]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = state?.settings.theme || "phosphor";
@@ -675,6 +710,10 @@ export function Workspace() {
                       <span className="block truncate text-sm">{project.name}</span>
                       <span className="block truncate text-[11px] text-muted-foreground">{project.path || "Inside the vault"}</span>
                     </button>
+                    <ShowInFolderButton
+                      projectId={project.id}
+                      className="self-center opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
+                    />
                     <Button
                       variant="ghost"
                       size="icon-xs"
@@ -787,18 +826,16 @@ export function Workspace() {
               <h2 className="px-1 text-[11px] tracking-widest text-muted-foreground uppercase">Notes</h2>
               <ul className="mt-1">
                 {state.notes.map((note) => (
-                  <li key={note.path}>
-                    <button
-                      type="button"
-                      className="w-full truncate px-2 py-1.5 text-left text-sm hover:bg-muted"
-                      onClick={() => {
-                        reveal({ id: `note:${note.path}`, kind: "note", notePath: note.path });
-                        setNavOpen(false);
-                      }}
-                    >
-                      {note.title}
-                    </button>
-                  </li>
+                  <NoteRow
+                    key={note.path}
+                    note={note}
+                    onOpen={() => {
+                      reveal({ id: `note:${note.path}`, kind: "note", notePath: note.path });
+                      setNavOpen(false);
+                    }}
+                    onChanged={() => void load(state.canvas.id).catch(() => undefined)}
+                    onError={setBanner}
+                  />
                 ))}
               </ul>
             </section>
@@ -1237,15 +1274,7 @@ function PaneBody({
         <p className="font-mono text-[12px] leading-5 break-all text-muted-foreground">
           {project.path || "Inside the vault"}
         </p>
-        <ul className="space-y-1 font-mono text-[12px]">
-          {files.map((file) => (
-            <li key={file.path} className="truncate">
-              {file.name}
-            </li>
-          ))}
-          {files.length === 0 && <li className="text-muted-foreground">No files yet.</li>}
-          {files.length >= 400 && <li className="text-muted-foreground">Showing the first 400 files.</li>}
-        </ul>
+        <ProjectFiles projectId={project.id} files={files} truncated={files.length >= 400} />
       </div>
       {preview && (
         <iframe
@@ -1392,4 +1421,102 @@ class RequestError extends Error {
   constructor(message: string, readonly code?: string) {
     super(message);
   }
+}
+
+/** One note in the sidebar, with rename and delete. Delete asks once more before it removes the file. */
+function NoteRow({
+  note,
+  onOpen,
+  onChanged,
+  onError,
+}: {
+  note: { path: string; title: string };
+  onOpen: () => void;
+  onChanged: () => void;
+  onError: (message: string) => void;
+}) {
+  const [mode, setMode] = useState<"view" | "rename" | "delete">("view");
+  const [title, setTitle] = useState(note.title);
+
+  async function send(method: "PATCH" | "DELETE", body: object) {
+    try {
+      await request("/api/notes", { method, body: JSON.stringify({ path: note.path, ...body }) });
+      setMode("view");
+      onChanged();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not change that note.");
+    }
+  }
+
+  if (mode === "rename") {
+    return (
+      <li>
+        <form
+          className="flex items-center gap-1 px-1 py-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send("PATCH", { title });
+          }}
+        >
+          <Input
+            autoFocus
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => event.key === "Escape" && setMode("view")}
+            aria-label="Note name"
+            className="h-7 text-sm"
+          />
+          <Button type="submit" size="xs" disabled={!title.trim()}>
+            Save
+          </Button>
+          <Button type="button" variant="ghost" size="icon-xs" aria-label="Cancel" onClick={() => setMode("view")}>
+            <X />
+          </Button>
+        </form>
+      </li>
+    );
+  }
+  if (mode === "delete") {
+    return (
+      <li className="flex items-center gap-1 px-2 py-1 text-sm">
+        <span className="min-w-0 flex-1 truncate">Delete “{note.title}”?</span>
+        <Button type="button" size="xs" variant="destructive" onClick={() => void send("DELETE", {})}>
+          Delete
+        </Button>
+        <Button type="button" size="xs" variant="ghost" onClick={() => setMode("view")}>
+          Keep
+        </Button>
+      </li>
+    );
+  }
+  return (
+    <li className="group flex items-stretch">
+      <button type="button" className="min-w-0 flex-1 truncate px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={onOpen}>
+        {note.title}
+      </button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="self-center opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
+        aria-label={`Rename ${note.title}`}
+        title="Rename this note"
+        onClick={() => {
+          setTitle(note.title);
+          setMode("rename");
+        }}
+      >
+        <Pencil />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="self-center opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
+        aria-label={`Delete ${note.title}`}
+        title="Delete this note"
+        onClick={() => setMode("delete")}
+      >
+        <Trash2 />
+      </Button>
+    </li>
+  );
 }
