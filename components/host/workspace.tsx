@@ -51,7 +51,7 @@ import { ConfirmDelete, Desk, WindowTitle, type DeskWindow, type WindowLayout } 
 import { NodeBody, type AccountHooks } from "@/components/host/nodes";
 import { SettingsDialog, UpdateDialog } from "@/components/host/settings-dialog";
 import type { AccountPublic, CanvasNode, HostState, UpdateStatus } from "@/lib/types";
-import { tileRects, type Bounds } from "@/lib/windows";
+import { TILE_KINDS, tileRects, type Bounds, type TileKind } from "@/lib/windows";
 
 type Pane =
   | { id: string; kind: "chat"; chatId: string }
@@ -81,6 +81,7 @@ export function Workspace() {
   const roomRunning = useRef<Record<string, boolean>>({});
   const [layout, setLayout] = useState<Record<string, WindowLayout>>({});
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [arranging, setArranging] = useState(false);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
@@ -255,15 +256,20 @@ export function Workspace() {
     if (focusedId === id) setFocusedId(null);
   }
 
-  function tile() {
+  function tile(kind: TileKind = "grid") {
     const area = bounds.current;
     if (!area || visible.length === 0) return;
-    const rects = tileRects(visible.length, area);
+    // The focused window leads, so it becomes the big one in the "big window" layouts.
+    const ordered = [...visible].sort((p, q) => Number(q.id === focusedId) - Number(p.id === focusedId));
+    const keepOrder = kind === "main-left" || kind === "main-top" ? ordered : visible;
+    const rects = tileRects(keepOrder.length, area, kind);
     const next = { ...layout };
-    visible.forEach((pane, index) => {
-      next[pane.id] = { ...rects[index], z: layout[pane.id]?.z || index + 1 };
+    keepOrder.forEach((pane, index) => {
+      next[pane.id] = { ...rects[index], z: layout[pane.id]?.z || index + 1, restore: undefined };
     });
     saveLayout(next);
+    setArranging(true);
+    window.setTimeout(() => setArranging(false), 900);
   }
 
   function toggleRail(next?: boolean) {
@@ -648,7 +654,7 @@ export function Workspace() {
     { id: "connectors", group: "Go to", label: "Connectors", run: () => setConnectorsOpen(true) },
     { id: "settings", group: "Go to", label: "Settings", run: () => setSettingsOpen(true) },
     { id: "updates", group: "Go to", label: "Check for updates", run: () => setUpdatesOpen(true) },
-    { id: "tile", group: "Windows", label: "Tile windows", run: tile },
+    { id: "tile", group: "Windows", label: "Tile windows", run: () => tile() },
     { id: "rail", group: "Windows", label: "Show or hide the list", hint: "[", run: () => toggleRail() },
     { id: "help", group: "Help", label: "Shortcuts", hint: "?", run: () => setHelpOpen(true) },
     ...state.rooms.map((room) => ({ id: `room:${room.id}`, group: "Conversation", label: room.title, run: () => reveal({ id: `room:${room.id}`, kind: "room" as const, roomId: room.id }) })),
@@ -914,14 +920,34 @@ export function Workspace() {
           <p className="hidden max-w-xl truncate text-[12px] text-muted-foreground sm:block">
             {narrow
               ? "One window at a time. Switch from the tabs or the list."
-              : "Drag a title bar to move a window, pull its corner to resize. Edges snap together."}
+              : "Drag a title bar to move a window, drop it on another to swap, pull any edge to resize."}
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {!narrow && visible.length > 1 && (
-            <Button variant="outline" onClick={tile} aria-label="Tile windows" title="Arrange every window in a grid">
-              <LayoutGrid /> <span className="hidden lg:inline">Tile</span>
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  aria-label="Tile windows"
+                  title="Arrange every window"
+                  className={arranging ? "tile-pop" : ""}
+                >
+                  <LayoutGrid /> <span className="hidden lg:inline">Tile</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                {TILE_KINDS.map((item) => (
+                  <DropdownMenuItem key={item.kind} onSelect={() => tile(item.kind)} className="items-center gap-3">
+                    <TileGlyph kind={item.kind} />
+                    <span className="flex min-w-0 flex-col">
+                      <span>{item.label}</span>
+                      <span className="text-[11px] text-muted-foreground">{item.hint}</span>
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -1035,6 +1061,7 @@ export function Workspace() {
             onClose={closePane}
             onRename={(id, title) => void renamePane(id, title)}
             onDelete={(id) => void deletePane(id)}
+            arranging={arranging}
             onBounds={(next) => {
               bounds.current = next;
             }}
@@ -1091,7 +1118,7 @@ export function Workspace() {
             <li>Hold Alt while dragging to place a window freely.</li>
             <li>Pull the corner grip, or the right or bottom edge, to resize.</li>
             <li>Double-click a title bar to fill the workspace, and again to restore.</li>
-            <li>Tile arranges every open window in a grid.</li>
+            <li>Tile opens a menu of layouts. Windows never overlap: drop one on another to swap places, and pull any edge to resize, neighbours make room.</li>
             <li>Ctrl or Cmd K opens the command palette. [ folds the list. ? opens this list.</li>
             <li>Closing a window keeps the conversation in the vault.</li>
           </ul>
@@ -1518,5 +1545,23 @@ function NoteRow({
         <Trash2 />
       </Button>
     </li>
+  );
+}
+
+/** A tiny picture of a tile layout, for the Tile menu. */
+function TileGlyph({ kind }: { kind: TileKind }) {
+  const boxes: Record<TileKind, [number, number, number, number][]> = {
+    grid: [[1, 1, 9, 6], [12, 1, 9, 6], [1, 9, 9, 6], [12, 9, 9, 6]],
+    columns: [[1, 1, 6, 14], [8, 1, 6, 14], [15, 1, 6, 14]],
+    rows: [[1, 1, 20, 4], [1, 6, 20, 4], [1, 11, 20, 4]],
+    "main-left": [[1, 1, 12, 14], [14, 1, 7, 6], [14, 9, 7, 6]],
+    "main-top": [[1, 1, 20, 8], [1, 10, 9, 5], [12, 10, 9, 5]],
+  };
+  return (
+    <svg viewBox="0 0 22 16" className="h-4 w-6 shrink-0 text-primary" aria-hidden>
+      {boxes[kind].map(([x, y, w, h], index) => (
+        <rect key={index} x={x} y={y} width={w} height={h} fill="none" stroke="currentColor" strokeWidth="1.2" />
+      ))}
+    </svg>
   );
 }
