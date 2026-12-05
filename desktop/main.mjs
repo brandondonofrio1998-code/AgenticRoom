@@ -71,6 +71,7 @@ async function startPackagedServer() {
   });
   const exited = new Promise((_, reject) => {
     serverProcess.on("exit", (code) => {
+      serverProcess = null;
       const reason = lastError.match(/^Error: .+$/m)?.[0] || `The local server exited (${code}).`;
       reject(new Error(`${reason}\n\nDetails are in ${logPath}.`));
     });
@@ -158,9 +159,20 @@ app.whenReady().then(async () => {
 
 app.on("before-quit", stopServer);
 app.on("window-all-closed", () => {
-  stopServer();
-  if (process.platform !== "darwin") app.quit();
+  // On a Mac the app stays in the Dock after its last window closes, so the server has to stay up too.
+  // Quitting (before-quit) stops it.
+  if (process.platform !== "darwin") {
+    stopServer();
+    app.quit();
+  }
 });
-app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+app.on("activate", async () => {
+  if (BrowserWindow.getAllWindows().length > 0) return;
+  try {
+    // Start the server again if it died while the app sat in the Dock.
+    if (app.isPackaged && !serverProcess) await startPackagedServer();
+    createWindow();
+  } catch (error) {
+    desktopLog(`could not reopen: ${error instanceof Error ? error.message : error}`);
+  }
 });

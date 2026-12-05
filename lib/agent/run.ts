@@ -3,6 +3,8 @@ import path from "path";
 import { accountName, isConnected, replyWithAccount } from "@/lib/accounts/connect";
 import { isCliAgent } from "@/lib/agent/cli";
 import { runCliAgent } from "@/lib/agent/cli-run";
+import { boundedHistory, type HistoryTurn } from "@/lib/agent/history";
+import { ChatBusyError, withChatLock } from "@/lib/agent/lock";
 import { planTurn } from "@/lib/agent/plan";
 import { allowedModelUrl } from "@/lib/providers";
 import { inside } from "@/lib/paths";
@@ -20,6 +22,7 @@ import {
 
 /** Thrown when a window's account is not signed in, so nothing runs in its place. */
 export class NotSignedInError extends Error {}
+export { ChatBusyError };
 
 export async function runAgent(input: {
   chatId: string;
@@ -35,6 +38,12 @@ export async function runAgent(input: {
     await runCliAgent({ chatId: chat.id, prompt: input.prompt, shown: input.shown });
     return { chat: readChat(chat.id), canvasId: input.canvasId, changed: [] };
   }
+  return withChatLock(chat.id, () => runApiAgent(input));
+}
+
+async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
+  const chat = readChat(input.chatId);
+  const history = boundedHistory(chat.messages);
   if (chat.agent && !isConnected(chat.agent)) {
     throw new NotSignedInError(
       `${accountName(chat.agent)} is not signed in. Sign in from this window, or switch it to the local worker.`,
@@ -59,17 +68,18 @@ export async function runAgent(input: {
     const name = accountName(chat.agent);
     const steps: { label: string; detail: string }[] = [];
     const asked = project ? `${projectSnapshot(project, folder)}\n\n${input.prompt}` : input.prompt;
-    const spoken = await replyWithAccount(chat.agent, asked, "");
+    const spoken = await replyWithAccount(chat.agent, asked, "", history);
     if (!spoken.connected) {
       throw new NotSignedInError(`${name} is not signed in. Sign in from this window, or switch it to the local worker.`);
     }
     steps.push(spoken.text ? { label: `Asked ${name}`, detail: "Signed-in account" } : { label: `${name} did not answer`, detail: "Nothing was changed" });
     const stamp = () => new Date().toISOString();
+    const latest = readChat(chat.id);
     const done: ChatDoc = {
-      ...readChat(chat.id),
+      ...latest,
       status: "idle",
       messages: [
-        ...chat.messages,
+        ...latest.messages,
         { id: nodeId("user"), role: "user", text: input.shown || input.prompt, at: stamp(), steps: [] },
         {
           id: nodeId("assistant"),
@@ -143,13 +153,14 @@ export async function runAgent(input: {
     steps.push({ label: result.ok ? "Finished" : "Could not finish", detail: plan.terminal });
   }
 
-  reply = await maybeAskProvider(chat, input.settings, input.prompt, reply, steps, folder, Boolean(plan.idle));
+  reply = await maybeAskProvider(chat, input.settings, input.prompt, reply, steps, folder, Boolean(plan.idle), history);
 
+  const latest = readChat(input.chatId);
   const next: ChatDoc = {
-    ...readChat(input.chatId),
+    ...latest,
     status: "idle",
     messages: [
-      ...chat.messages,
+      ...latest.messages,
       {
         id: nodeId("user"),
         role: "user",
@@ -224,12 +235,13 @@ async function maybeAskProvider(
   steps: { label: string; detail: string }[],
   projectFolder: string | null,
   idle: boolean,
+  history: HistoryTurn[],
 ): Promise<string> {
   if (chat.agent && chat.agent !== "cursor") {
     const name = accountName(chat.agent);
     const context = idle ? "" : localReply;
     try {
-      const spoken = await replyWithAccount(chat.agent, prompt, context);
+      const spoken = await replyWithAccount(chat.agent, prompt, context, history);
       if (!spoken.connected) {
         throw new NotSignedInError(`${name} is not signed in. Sign in from this window, or switch it to the local worker.`);
       }
@@ -250,7 +262,7 @@ async function maybeAskProvider(
   if (settings.provider === "local") return localReply;
 
   if (settings.provider === "compatible") {
-    const prose = await compatibleReply(settings, prompt, localReply);
+    const prose = await compatibleReply(settings, prompt, localReply, history);
     steps.push({
       label: prose ? "Asked the connected model" : "Connected model did not answer",
       detail: settings.compatibleModel || settings.compatibleBaseUrl || "OpenAI-compatible",
@@ -274,6 +286,7 @@ async function compatibleReply(
   settings: Settings,
   prompt: string,
   localReply: string,
+  history: HistoryTurn[],
 ): Promise<string | null> {
   if (!settings.compatibleBaseUrl || !allowedModelUrl(settings.compatibleBaseUrl)) return null;
   let url: URL;
@@ -298,6 +311,7 @@ async function compatibleReply(
             content:
               "You are an agent inside AgenticRoom. The local worker already edited files when it could. Add a short note about the work. Do not invent file changes.",
           },
+          ...history.map((turn) => ({ role: turn.role, content: turn.text })),
           { role: "user", content: `${prompt}\n\nLocal result: ${localReply}` },
         ],
       }),
