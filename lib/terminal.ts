@@ -123,7 +123,7 @@ export function findCommand(
 }
 
 function childEnvBase(env: Env): NodeJS.ProcessEnv {
-  return { ...env, Path: searchDirs(env).join(path.delimiter) } as NodeJS.ProcessEnv;
+  return { ...env, Path: searchDirs(env).join(path.delimiter) } as unknown as NodeJS.ProcessEnv;
 }
 
 /**
