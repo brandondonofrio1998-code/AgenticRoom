@@ -1,7 +1,7 @@
 // Runs in the AgenticRoom window before the page loads. It exposes one small, fixed API to
 // the page; the page never gets Node or Electron itself.
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- a sandboxed preload must be CommonJS.
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("agenticroom", {
   desktop: true,
@@ -10,4 +10,14 @@ contextBridge.exposeInMainWorld("agenticroom", {
   chooseFolder: () => ipcRenderer.invoke("agenticroom:choose-folder"),
   /** Shows a file in Finder or Explorer (selected), or opens a folder. Resolves to true when it worked. */
   showInFolder: (fullPath) => ipcRenderer.invoke("agenticroom:show-in-folder", fullPath),
+  /** Opens a file in the app the system picks for it. Programs are refused. Resolves to true when it worked. */
+  openFile: (fullPath) => ipcRenderer.invoke("agenticroom:open-file", fullPath),
+  /** Full path of a file or folder the person dropped on the window, or "" when there is none. */
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || "";
+    } catch {
+      return "";
+    }
+  },
 });

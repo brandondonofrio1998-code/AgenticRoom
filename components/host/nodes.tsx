@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SignInControls } from "@/components/host/accounts";
 import { useStickToBottom } from "@/components/host/stick-to-bottom";
 import { MiniMarkdown } from "@/components/host/markdown";
-import { ShowInFolderButton } from "@/components/host/reveal";
+import { ProjectFiles } from "@/components/host/project-files";
 import type { AccountPublic, CanvasNode, HostState, Step } from "@/lib/types";
 
 export type AccountHooks = {
@@ -77,23 +77,8 @@ export function NodeBody({
     if (!project) return <Off label="This project is not in the vault." />;
     return (
       <div className="flex h-full flex-col gap-2 overflow-auto p-3">
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-[13px] leading-5 text-muted-foreground">{project.summary}</p>
-          <ShowInFolderButton projectId={project.id} label="Show folder" className="shrink-0" />
-        </div>
-        <ul className="space-y-1 font-mono text-[12px]">
-          {files.map((file) => (
-            <li key={file.path} className="group flex items-center gap-1 text-foreground">
-              <span className="min-w-0 flex-1 truncate">{file.name}</span>
-              <ShowInFolderButton
-                projectId={project.id}
-                file={file.path}
-                className="opacity-50 group-hover:opacity-100 focus-visible:opacity-100"
-              />
-            </li>
-          ))}
-          {files.length === 0 && <li className="text-muted-foreground">No files yet.</li>}
-        </ul>
+        <p className="text-[13px] leading-5 text-muted-foreground">{project.summary}</p>
+        <ProjectFiles projectId={project.id} files={files} truncated={files.length >= 400} />
       </div>
     );
   }

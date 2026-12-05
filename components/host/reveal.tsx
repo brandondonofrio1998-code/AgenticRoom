@@ -4,14 +4,36 @@ import { useState } from "react";
 import { FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-type RevealBridge = { platform?: string; showInFolder?: (fullPath: string) => Promise<boolean> };
+type Bridge = {
+  platform?: string;
+  showInFolder?: (fullPath: string) => Promise<boolean>;
+  openFile?: (fullPath: string) => Promise<boolean>;
+  pathForFile?: (file: File) => string;
+};
+
+export function bridge(): Bridge | undefined {
+  return typeof window === "undefined" ? undefined : (window as { agenticroom?: Bridge }).agenticroom;
+}
 
 /** "Finder" on a Mac, "File Explorer" on Windows, "your file manager" elsewhere. */
-function managerName(): string {
-  const platform = typeof window === "undefined" ? "" : (window as { agenticroom?: RevealBridge }).agenticroom?.platform;
+export function managerName(): string {
+  const platform = bridge()?.platform;
   if (platform === "darwin") return "Finder";
   if (platform === "win32") return "File Explorer";
   return "your file manager";
+}
+
+type Resolved = { path?: string; isFolder?: boolean; program?: boolean; error?: string };
+
+async function resolve(projectId: string, file: string | undefined, open: "" | "reveal" | "app"): Promise<{ path: string; isFolder: boolean; program: boolean }> {
+  const response = await fetch("/api/projects/reveal", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ project: projectId, file: file || "", open }),
+  });
+  const data = (await response.json()) as Resolved;
+  if (!response.ok || !data.path) throw new Error(data.error || "Could not find that on this computer.");
+  return { path: data.path, isFolder: Boolean(data.isFolder), program: Boolean(data.program) };
 }
 
 /**
@@ -20,16 +42,25 @@ function managerName(): string {
  * app shows it itself; in a browser the server opens it, since it runs on the same computer.
  */
 export async function showInFolder(projectId: string, file?: string): Promise<void> {
-  const bridge = typeof window === "undefined" ? undefined : (window as { agenticroom?: RevealBridge }).agenticroom;
-  const useBridge = typeof bridge?.showInFolder === "function";
-  const response = await fetch("/api/projects/reveal", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ project: projectId, file: file || "", open: !useBridge }),
-  });
-  const data = (await response.json()) as { path?: string; error?: string };
-  if (!response.ok || !data.path) throw new Error(data.error || "Could not find that on this computer.");
-  if (useBridge && !(await bridge.showInFolder!(data.path))) throw new Error(`${managerName()} could not open that.`);
+  const desktop = bridge();
+  const useBridge = typeof desktop?.showInFolder === "function";
+  const { path } = await resolve(projectId, file, useBridge ? "" : "reveal");
+  if (useBridge && !(await desktop!.showInFolder!(path))) throw new Error(`${managerName()} could not open that.`);
+}
+
+/** Opens a file in the app the system uses for it. Programs are refused, and shown in their folder instead. */
+export async function openInDefaultApp(projectId: string, file: string): Promise<void> {
+  const desktop = bridge();
+  const useBridge = typeof desktop?.openFile === "function";
+  const { path, program } = await resolve(projectId, file, useBridge ? "" : "app");
+  if (program) throw new Error("AgenticRoom does not launch programs. Use Show in folder to find it.");
+  if (useBridge && !(await desktop!.openFile!(path))) throw new Error("Could not open that file.");
+}
+
+export async function copyPath(projectId: string, file?: string): Promise<string> {
+  const { path } = await resolve(projectId, file, "");
+  await navigator.clipboard.writeText(path);
+  return path;
 }
 
 export function ShowInFolderButton({
