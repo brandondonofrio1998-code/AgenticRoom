@@ -42,7 +42,9 @@ export function searchDirs(
   platform: NodeJS.Platform = process.platform,
   home: string = os.homedir(),
 ): string[] {
-  const dirs = (env.PATH || env.Path || "").split(path.delimiter).filter(Boolean);
+  // The Node.js that ships inside the app comes first, so agents never need to find or fake one.
+  const bundled = env.HOST_NODE_DIR && fs.existsSync(env.HOST_NODE_DIR) ? [env.HOST_NODE_DIR] : [];
+  const dirs = [...bundled, ...(env.PATH || env.Path || "").split(path.delimiter).filter(Boolean)];
   const extra = [
     path.join(home, ".local", "bin"),
     path.join(home, ".claude", "local"),

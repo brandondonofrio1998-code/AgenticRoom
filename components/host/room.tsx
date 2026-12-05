@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useStickToBottom } from "@/components/host/stick-to-bottom";
 import type { AccountPublic, HostState } from "@/lib/types";
 
 /**
@@ -36,12 +37,15 @@ export function RoomBody({
 }) {
   const room = state.rooms.find((item) => item.id === roomId);
   const [draft, setDraft] = useState("");
-  const scroller = useRef<HTMLDivElement>(null);
   const count = room?.messages.length ?? 0;
-  useEffect(() => {
-    const box = scroller.current;
-    if (box) box.scrollTop = box.scrollHeight;
-  }, [count, speaking?.chatId]);
+  const lastRoomMessage = room?.messages[count - 1];
+  // The agent whose turn it is writes into its own window's messages, so watch those too.
+  const speakerChat = speaking?.chatId ? state.chats.find((chat) => chat.id === speaking.chatId) : undefined;
+  const speakerLast = speakerChat?.messages[speakerChat.messages.length - 1];
+  const scroll = useStickToBottom(
+    `${count}:${lastRoomMessage?.text.length}:${speaking?.chatId}:${speakerLast?.text.length}:${speakerLast?.steps.length}`,
+    lastRoomMessage?.role === "user" ? count : undefined,
+  );
   if (!room) return <p className="p-3 text-sm text-muted-foreground">This conversation is not in the vault.</p>;
 
   const members = room.members.flatMap((id) => state.chats.find((chat) => chat.id === id) || []);
@@ -109,7 +113,7 @@ export function RoomBody({
           <span className="text-[11px] text-muted-foreground">Agents work in this project&apos;s folder. Start a message with @name to talk to one agent.</span>
         </div>
       </div>
-      <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
+      <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
         {room.messages.length === 0 && (
           <p className="text-[13px] leading-5 text-muted-foreground">
             {members.length === 0

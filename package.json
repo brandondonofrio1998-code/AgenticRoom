@@ -74,6 +74,14 @@
       {
         "from": "seed",
         "to": "standalone/seed"
+      },
+      {
+        "from": "build/node/${os}-${arch}",
+        "to": "node",
+        "filter": [
+          "node",
+          "node.exe"
+        ]
       }
     ],
     "mac": {
