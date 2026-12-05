@@ -37,6 +37,8 @@ export async function GET(request: Request) {
         "content-type": type,
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
+        // Opened on its own, a project page must not run as AgenticRoom: it gets an empty origin, so it cannot call the app's API.
+        "content-security-policy": "sandbox allow-scripts",
       },
     });
   } catch (error) {
