@@ -5,6 +5,7 @@ import type { ChatDoc, ChatMessage, Step } from "@/lib/types";
 import { listProjects, projectRoot, readChat, writeChat } from "@/lib/vault";
 import { prepareMcp, type McpSetup } from "@/lib/connectors/mcp";
 import fs from "fs";
+import { copyIntoProject, toRefs, type LoadedImage } from "@/lib/attachments";
 
 /** Thrown for a problem the person can fix, such as a missing sign-in or folder. */
 export class CliAgentError extends Error {
@@ -54,7 +55,7 @@ export function settleOrphans(chats: ChatDoc[]): void {
 }
 
 /** `shown` is what the window displays as the person's message when the agent is sent more than they typed. */
-export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null }): Promise<void> {
+export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null; images?: LoadedImage[] }): Promise<void> {
   const chat = readChat(input.chatId);
   const agent = chat.agent as CliAgent;
   const name = CLI_NAMES[agent];
@@ -79,6 +80,19 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
     throw new CliAgentError(`${name} works inside a project folder. Add a project, or choose a folder, then try again.`, "no_folder");
   }
 
+  // Pictures go where the agent can open them: copied into the project, named in the prompt, and for Codex also attached.
+  const images = input.images || [];
+  let imagePaths: string[] = [];
+  let prompt = input.prompt;
+  if (images.length) {
+    try {
+      imagePaths = copyIntoProject(toRefs(images), folder);
+    } catch (error) {
+      throw new CliAgentError(error instanceof Error ? error.message : "Could not save the picture into the project.", "no_folder");
+    }
+    prompt = `${prompt}\n\nThe person attached ${imagePaths.length === 1 ? "a picture" : `${imagePaths.length} pictures`}. Open and look at ${imagePaths.length === 1 ? "it" : "them"} before you answer:\n${imagePaths.map((file) => `- ${file}`).join("\n")}`;
+  }
+
   const resume = chat.session && chat.session.agent === agent && validSession(chat.session.id) ? chat.session.id : undefined;
   const now = () => new Date().toISOString();
   const answer: ChatMessage = {
@@ -95,7 +109,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
     status: "working",
     messages: [
       ...chat.messages,
-      { id: `user-${Math.random().toString(36).slice(2, 10)}`, role: "user", text: input.shown || input.prompt, at: now(), steps: [] },
+      { id: `user-${Math.random().toString(36).slice(2, 10)}`, role: "user", text: input.shown || input.prompt, at: now(), steps: [], ...(images.length ? { images: toRefs(images) } : {}) },
       answer,
     ],
   });
@@ -150,7 +164,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
 
   let run: CliRun;
   try {
-    run = startCli(agent, { cwd: folder, prompt: input.prompt, resume, extraArgs: mcp?.args, extraEnv: mcp?.env }, onEvent);
+    run = startCli(agent, { cwd: folder, prompt, images: imagePaths, resume, extraArgs: mcp?.args, extraEnv: mcp?.env }, onEvent);
   } catch (error) {
     mcp?.cleanup();
     paragraphs.push(error instanceof Error ? error.message : `${name} could not start.`);

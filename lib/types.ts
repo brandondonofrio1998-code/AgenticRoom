@@ -1,5 +1,8 @@
 export type Step = { label: string; detail: string };
 
+/** A picture attached to a message. The file lives in the vault's attachments folder. */
+export type ImageRef = { id: string; name: string; mime: string };
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -8,6 +11,8 @@ export type ChatMessage = {
   steps: Step[];
   /** Who answered: an account name, or "Local worker". Older messages do not have it. */
   by?: string;
+  /** Pictures the person attached to this message. */
+  images?: ImageRef[];
   /** True while a Claude Code or Codex run is still streaming into this message. */
   live?: boolean;
 };
@@ -35,6 +40,8 @@ export type RoomMessage = {
   at: string;
   /** The agent window that spoke, for role "agent". */
   chatId?: string;
+  /** Pictures the person attached, for role "user". */
+  images?: ImageRef[];
   /** The window's name and the account behind it, as they were when it spoke. */
   title?: string;
   by?: string;

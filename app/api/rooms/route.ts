@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { loadImages, toRefs, type LoadedImage } from "@/lib/attachments";
 import { accountName, isConnected } from "@/lib/accounts/connect";
 import { ChatBusyError, NotSignedInError, runAgent } from "@/lib/agent/run";
 import { CliAgentError, isRunning } from "@/lib/agent/cli-run";
@@ -56,8 +57,15 @@ export async function POST(request: Request) {
     }
     if (body.action === "say") {
       const text = String(body.text || "").trim().slice(0, MESSAGE_CHARS);
-      if (!text) throw new Error("Write a message first.");
-      room.messages.push({ id: `m-${randomUUID().slice(0, 8)}`, role: "user", text, at: new Date().toISOString() });
+      const images = loadImages(body.images);
+      if (!text && images.length === 0) throw new Error("Write a message first.");
+      room.messages.push({
+        id: `m-${randomUUID().slice(0, 8)}`,
+        role: "user",
+        text: text || "(a picture)",
+        at: new Date().toISOString(),
+        ...(images.length ? { images: toRefs(images) } : {}),
+      });
       writeRoom(room);
       return done();
     }
@@ -124,7 +132,14 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string): Promis
   if (!isCliAgent(chat.agent) && !isConnected(chat.agent)) {
     throw new NotSignedInError(`${accountName(chat.agent)} is not signed in. Sign in from the agent's window.`);
   }
-  await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, shown: shownTurn(room, latest.text), settings: readSettings() });
+  // The pictures from the person's newest message go to every agent that answers it.
+  let images: LoadedImage[] = [];
+  try {
+    images = loadImages(latest.images?.map((image) => image.id));
+  } catch {
+    images = [];
+  }
+  await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, images, shown: shownTurn(room, latest.text), settings: readSettings() });
   const after = readChat(chat.id);
   const reply = [...after.messages].reverse().find((message) => message.role === "assistant");
   const fresh = readRoom(room.id);

@@ -50,7 +50,7 @@ import { RoomBody } from "@/components/host/room";
 import { ConfirmDelete, Desk, WindowTitle, type DeskWindow, type WindowLayout } from "@/components/host/desk";
 import { NodeBody, type AccountHooks } from "@/components/host/nodes";
 import { SettingsDialog, UpdateDialog } from "@/components/host/settings-dialog";
-import type { AccountPublic, CanvasNode, HostState, UpdateStatus } from "@/lib/types";
+import type { AccountPublic, CanvasNode, HostState, ImageRef, UpdateStatus } from "@/lib/types";
 import { tileRects, type Bounds } from "@/lib/windows";
 
 type Pane =
@@ -279,14 +279,14 @@ export function Workspace() {
     if (id) writeStore(PROJECT_KEY, id);
   }
 
-  async function send(chatId: string, prompt: string) {
+  async function send(chatId: string, prompt: string, images: ImageRef[] = []) {
     if (!state) return;
     setBusyChats((list) => [...list, chatId]);
     setBanner(null);
     try {
       const next = await request<HostState>("/api/agent", {
         method: "POST",
-        body: JSON.stringify({ chatId, canvasId: state.canvas.id, prompt }),
+        body: JSON.stringify({ chatId, canvasId: state.canvas.id, prompt, images: images.map((image) => image.id) }),
       });
       setState(next);
       setPreviewNonce((value) => value + 1);
@@ -411,9 +411,9 @@ export function Workspace() {
     }
   }
 
-  async function sayInRoom(roomId: string, text: string) {
+  async function sayInRoom(roomId: string, text: string, images: ImageRef[] = []) {
     try {
-      await roomCall({ action: "say", roomId, text });
+      await roomCall({ action: "say", roomId, text, images: images.map((image) => image.id) });
     } catch (err) {
       setBanner(err instanceof Error ? err.message : "Could not post that message.");
       return;
@@ -622,13 +622,13 @@ export function Workspace() {
         state={state}
         previewNonce={previewNonce}
         busyChats={busyChats}
-        onSend={(chatId, prompt) => void send(chatId, prompt)}
+        onSend={(chatId, prompt, images) => void send(chatId, prompt, images)}
         onTerminal={runTerminal}
         accountHooks={accountHooks}
         roomHooks={{
           accounts,
           speaking,
-          onSay: (roomId, text) => void sayInRoom(roomId, text),
+          onSay: (roomId, text, images) => void sayInRoom(roomId, text, images),
           onRound: (roomId) => void runRound(roomId),
           onMembers: (roomId, members) => void setRoomMembers(roomId, members),
           onProject: (roomId, projectId) => void setRoomProject(roomId, projectId),
@@ -1193,13 +1193,13 @@ function PaneBody({
   state: HostState;
   previewNonce: number;
   busyChats: string[];
-  onSend: (chatId: string, prompt: string) => void;
+  onSend: (chatId: string, prompt: string, images?: ImageRef[]) => void;
   onTerminal: (projectId: string, command: string) => Promise<string>;
   accountHooks?: AccountHooks;
   roomHooks: {
     accounts: AccountPublic[];
     speaking: Record<string, { chatId: string | null }>;
-    onSay: (roomId: string, text: string) => void;
+    onSay: (roomId: string, text: string, images?: ImageRef[]) => void;
     onRound: (roomId: string) => void;
     onMembers: (roomId: string, members: string[]) => void;
     onProject: (roomId: string, projectId: string | null) => void;
