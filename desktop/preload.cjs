@@ -8,4 +8,6 @@ contextBridge.exposeInMainWorld("agenticroom", {
   platform: process.platform,
   /** Opens the system folder dialog. Resolves to the chosen folder's full path, or null. */
   chooseFolder: () => ipcRenderer.invoke("agenticroom:choose-folder"),
+  /** Shows a file in Finder or Explorer (selected), or opens a folder. Resolves to true when it worked. */
+  showInFolder: (fullPath) => ipcRenderer.invoke("agenticroom:show-in-folder", fullPath),
 });

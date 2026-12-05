@@ -118,6 +118,21 @@ ipcMain.handle("agenticroom:choose-folder", async (event) => {
   return result.filePaths[0];
 });
 
+// The page asks to show a file or folder in Finder or Explorer; only this app's own pages may ask.
+ipcMain.handle("agenticroom:show-in-folder", async (event, fullPath) => {
+  const sender = event.senderFrame?.url || "";
+  if (!sender.startsWith(serverUrl)) return false;
+  if (typeof fullPath !== "string" || !path.isAbsolute(fullPath) || fullPath.includes("\0")) return false;
+  try {
+    const stat = fs.statSync(fullPath);
+    if (stat.isDirectory()) return (await shell.openPath(fullPath)) === "";
+    shell.showItemInFolder(fullPath);
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 function desktopLog(line) {
   try {
     fs.appendFileSync(path.join(app.getPath("userData"), "desktop.log"), `${new Date().toISOString()} ${line}\n`);

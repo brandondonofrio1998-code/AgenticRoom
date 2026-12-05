@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ShowInFolderButton } from "@/components/host/reveal";
 import {
   Dialog,
   DialogContent,
@@ -666,6 +667,10 @@ export function Workspace() {
                       <span className="block truncate text-sm">{project.name}</span>
                       <span className="block truncate text-[11px] text-muted-foreground">{project.path || "Inside the vault"}</span>
                     </button>
+                    <ShowInFolderButton
+                      projectId={project.id}
+                      className="self-center opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
+                    />
                     <Button
                       variant="ghost"
                       size="icon-xs"
@@ -1225,13 +1230,21 @@ function PaneBody({
   return (
     <div className="flex h-full flex-col">
       <div className={`space-y-2 overflow-auto p-3 ${preview ? "max-h-[45%] border-b" : "min-h-0 flex-1"}`}>
-        <p className="font-mono text-[12px] leading-5 break-all text-muted-foreground">
-          {project.path || "Inside the vault"}
-        </p>
+        <div className="flex items-start justify-between gap-2">
+          <p className="font-mono text-[12px] leading-5 break-all text-muted-foreground">
+            {project.path || "Inside the vault"}
+          </p>
+          <ShowInFolderButton projectId={project.id} label="Show folder" className="shrink-0" />
+        </div>
         <ul className="space-y-1 font-mono text-[12px]">
           {files.map((file) => (
-            <li key={file.path} className="truncate">
-              {file.name}
+            <li key={file.path} className="group flex items-center gap-1">
+              <span className="min-w-0 flex-1 truncate">{file.name}</span>
+              <ShowInFolderButton
+                projectId={project.id}
+                file={file.path}
+                className="opacity-50 group-hover:opacity-100 focus-visible:opacity-100"
+              />
             </li>
           ))}
           {files.length === 0 && <li className="text-muted-foreground">No files yet.</li>}
