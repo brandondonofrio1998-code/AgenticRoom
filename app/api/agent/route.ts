@@ -1,4 +1,4 @@
-import { NotSignedInError, runAgent } from "@/lib/agent/run";
+import { ChatBusyError, NotSignedInError, runAgent } from "@/lib/agent/run";
 import { CliAgentError, stopCliAgent } from "@/lib/agent/cli-run";
 import { jsonError } from "@/lib/http";
 import { sameOrigin } from "@/lib/origin";
@@ -24,6 +24,9 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof CliAgentError) {
       return Response.json({ error: error.message, code: error.code }, { status: 409 });
+    }
+    if (error instanceof ChatBusyError) {
+      return Response.json({ error: error.message, code: "busy" }, { status: 409 });
     }
     if (error instanceof NotSignedInError) {
       return Response.json({ error: error.message, code: "not_signed_in" }, { status: 409 });
