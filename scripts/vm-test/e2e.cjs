@@ -36,6 +36,24 @@ const vault = path.join(user, "vault");
 fs.mkdirSync(vault, { recursive: true });
 fs.writeFileSync(path.join(vault, "accounts.json"), JSON.stringify({ hostId: "urn:uuid:test", claudeReady: false, codexReady: false, kimi: { apiKey: "sk-test", model: "kimi-test", models: [{ id: "kimi-test", name: "kimi-test" }] } }));
 
+// A stand-in for Ollama on its usual port, answering like Qwen3 (a think block, then the answer, streamed).
+const http = require("http");
+const fakeOllama = http.createServer((rq, rs) => {
+  let raw = ""; rq.on("data", (c) => (raw += c));
+  rq.on("end", () => {
+    if (rq.url === "/v1/models") { rs.writeHead(200, { "content-type": "application/json" }); return rs.end(JSON.stringify({ data: [{ id: "qwen3:0.6b" }, { id: "nomic-embed-text" }] })); }
+    if (rq.url === "/api/show") { rs.writeHead(200, { "content-type": "application/json" }); return rs.end(JSON.stringify({ capabilities: ["completion"] })); }
+    if (rq.url === "/v1/chat/completions") {
+      rs.writeHead(200, { "content-type": "text/event-stream" });
+      const parts = ["<think>pondering</think>\n\n", "Local ", "Qwen ", "says ", "hello"]; let i = 0;
+      const next = () => { if (i >= parts.length) { rs.write("data: [DONE]\n\n"); return rs.end(); } rs.write("data: " + JSON.stringify({ choices: [{ delta: { content: parts[i++] } }] }) + "\n\n"); setTimeout(next, 700); };
+      return next();
+    }
+    rs.writeHead(404).end("{}");
+  });
+});
+const fakeUp = new Promise((resolve) => fakeOllama.listen(11434, "127.0.0.1", resolve).on("error", () => resolve()));
+
 const results = [];
 let w, app;
 async function step(name, fn) {
@@ -169,6 +187,79 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
     await w.waitForTimeout(500);
     const n = await agent().locator("[aria-label='Attach a photo']").count();
     if (n) throw new Error("Deepseek shows photo button");
+  });
+
+  await step("set up a crowded room: two agents, one message, window shrunk to its minimum width", async () => {
+    await w.getByRole("button", { name: "New agent" }).first().click();
+    await w.waitForSelector("section[aria-label='Agent 2']");
+    await w.locator("section[aria-label='Agent 2'] select").selectOption({ label: "Kimi" }).catch(async () => { await w.locator("section[aria-label='Agent 2'] select").selectOption({ index: 7 }); });
+    const conv = w.locator("section[aria-label='Conversation 1']");
+    for (let i = 0; i < 2; i++) {
+      const sel = conv.locator("select[aria-label='Add an agent to this conversation']");
+      const value = await sel.evaluate((e) => [...e.options].find((o) => o.value && !o.disabled)?.value);
+      if (!value) throw new Error("no agent with an account to add");
+      await sel.selectOption(value);
+      await w.waitForTimeout(400);
+    }
+    const box = conv.getByPlaceholder("Say something to the room");
+    await box.fill("hello everyone");
+    await box.press("Enter");
+    await conv.getByRole("button", { name: "Another round" }).waitFor({ timeout: 15000 });
+    const grip = conv.locator("[role=separator]");
+    const bb = await grip.boundingBox();
+    await w.mouse.move(bb.x + bb.width - 4, bb.y + bb.height - 4);
+    await w.mouse.down();
+    await w.mouse.move(bb.x - 800, bb.y, { steps: 10 });
+    await w.mouse.up();
+    await w.waitForTimeout(800);
+    await shot("04a-crowded-room");
+    const r = (await wins()).find((x) => x.title === "Conversation 1");
+    return `Conversation 1 is ${r.w}px wide`;
+  });
+
+  await step("message boxes (room + agent) fill the row, stay short, stay inside the window, also when focused", async () => {
+    const check = async () => w.evaluate(() => [...document.querySelectorAll("section.desk-window")].flatMap((s) => {
+      const t = s.querySelector("form textarea");
+      if (!t) return [];
+      const sr = s.getBoundingClientRect(), tr = t.getBoundingClientRect();
+      return [{ win: s.getAttribute("aria-label"), tw: Math.round(tr.width), sw: Math.round(sr.width), th: Math.round(tr.height), over: Math.round(tr.bottom - sr.bottom) }];
+    }));
+    const room = w.getByPlaceholder("Say something to the room");
+    await room.click();
+    const rows = await check();
+    if (rows.length < 2) throw new Error("expected room and agent message boxes, found " + rows.length);
+    for (const r of rows) {
+      if (r.tw < 150 || r.tw < r.sw * 0.4) throw new Error(`${r.win}: box squeezed (${r.tw}px of ${r.sw}px)`);
+      if (r.th > 170) throw new Error(`${r.win}: box too tall (${r.th}px)`);
+      if (r.over > 0) throw new Error(`${r.win}: box overflows window by ${r.over}px`);
+    }
+    await shot("04b-message-boxes");
+    return rows.map((r) => `${r.win} ${r.tw}x${r.th}`).join(", ");
+  });
+
+  await step("local models: scan finds the running server, add it, pick it for an agent, answer streams in", async () => {
+    await fakeUp;
+    await w.getByRole("button", { name: "Scan this computer" }).scrollIntoViewIfNeeded();
+    await w.getByRole("button", { name: "Scan this computer" }).click();
+    await w.getByText(/1 model/).first().waitFor({ timeout: 15000 });
+    await shot("19-scan-found");
+    await w.getByRole("button", { name: "Add Ollama" }).click();
+    await w.getByRole("button", { name: /^Ollama/ }).first().waitFor({ timeout: 15000 });
+    await shot("20-server-added");
+    if (!/local and custom models/i.test(await w.evaluate(() => document.body.innerText))) throw new Error("section missing");
+    await agent().locator("select", { has: w.locator("option", { hasText: "Ollama" }) }).selectOption({ label: "Ollama" });
+    await w.waitForTimeout(500);
+    if (await agent().locator("[aria-label='Attach a photo']").count()) throw new Error("text-only model shows a photo button");
+    await agent().getByPlaceholder(/Message/).fill("say hello");
+    await agent().getByRole("button", { name: "Send" }).click();
+    await w.waitForTimeout(1800);
+    const mid = await agent().innerText();
+    if (!/Stop/.test(mid)) throw new Error("no Stop button while the model writes");
+    await shot("21-local-streaming");
+    await agent().getByText("Local Qwen says hello").waitFor({ timeout: 20000 });
+    if (/pondering|think>/.test(await agent().innerText())) throw new Error("reasoning leaked into the answer");
+    await shot("22-local-answer");
+    return /Local/.test(mid) ? "partial text was visible mid-stream" : "no partial text seen mid-stream";
   });
 
   await step("windows never overlap after setup", async () => { await inStage(); return await noOverlap(); });
@@ -329,6 +420,56 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
     if (await w.locator("[aria-label='Delete Release plan']").count()) throw new Error("note still listed after delete");
   });
 
+  const LOOKS = [["glass", "Liquid Glass"], ["material", "Material Expressive"], ["aero", "Aero"], ["handheld", "Handheld"], ["classic", "Classic 95"], ["tiling", "Tiling"], ["yosemite", "Yosemite"]];
+  for (const [id, label] of LOOKS) {
+    await step(`theme ${label}: applies to windows, dialogs and menus, fits, saves`, async () => {
+      await w.getByRole("button", { name: "Settings" }).click();
+      await w.getByRole("button", { name: label, exact: true }).click();
+      await w.waitForTimeout(400);
+      const attr = await w.evaluate(() => document.documentElement.dataset.theme);
+      if (attr !== id) throw new Error(`data-theme is ${attr}`);
+      const d = await w.evaluate(() => { const el = document.querySelector('[role="dialog"]'); const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return { x: r.x, y: r.y, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight, bg: cs.backgroundColor + cs.backgroundImage }; });
+      if (d.x < 0 || d.y < 0 || d.x + d.w > d.vw + 1 || d.y + d.h > d.vh + 1) throw new Error("settings dialog overflows " + JSON.stringify(d));
+      await shot(`19-theme-${id}-settings`);
+      await w.getByRole("button", { name: /^Save/ }).click();
+      await w.waitForTimeout(1000);
+      const win = await w.evaluate(() => { const el = document.querySelector("section.desk-window"); const cs = getComputedStyle(el); return { radius: cs.borderTopLeftRadius, shadow: cs.boxShadow !== "none", bg: cs.backgroundColor }; });
+      await noOverlap(); await inStage();
+      await w.getByRole("button", { name: "Tile windows" }).click();
+      await w.getByRole("menuitem").first().waitFor();
+      await w.waitForTimeout(400);
+      await shot(`20-theme-${id}-desk-menu`);
+      await w.keyboard.press("Escape");
+      const saved = await w.evaluate(() => fetch("/api/state").then((r) => r.json()).catch(() => null));
+      if (saved && saved.settings && saved.settings.theme !== id) throw new Error("not saved: " + saved.settings.theme);
+      return `radius ${win.radius}`;
+    });
+  }
+  await step("theme back to default phosphor", async () => {
+    await w.getByRole("button", { name: "Settings" }).click();
+    await w.getByRole("button", { name: "Phosphor", exact: true }).click();
+    await w.getByRole("button", { name: /^Save/ }).click();
+    await w.waitForTimeout(800);
+    if ((await w.evaluate(() => document.documentElement.dataset.theme)) !== "phosphor") throw new Error("not phosphor");
+    await shot("21-theme-phosphor");
+  });
+  await step("a chosen theme survives a restart", async () => {
+    await w.getByRole("button", { name: "Settings" }).click();
+    await w.getByRole("button", { name: "Tiling", exact: true }).click();
+    await w.getByRole("button", { name: /^Save/ }).click();
+    await w.waitForTimeout(800);
+    await app.close();
+    await new Promise((r) => setTimeout(r, 4000));
+    app = await _electron.launch({ executablePath: BIN, args: ["--no-sandbox", `--user-data-dir=${user}`] });
+    w = await app.firstWindow({ timeout: 60000 });
+    await w.waitForLoadState("domcontentloaded");
+    await w.waitForSelector("section.desk-window", { timeout: 30000 });
+    await w.waitForTimeout(800);
+    const t = await w.evaluate(() => document.documentElement.dataset.theme);
+    if (t !== "tiling") throw new Error("theme after restart: " + t);
+    await shot("22-theme-after-restart");
+  });
+
   await step("close a window, reopen from rail; layout persists across restart", async () => {
     const before = (await wins()).length;
     await w.getByRole("button", { name: "Close Agent 1" }).click();
@@ -337,7 +478,7 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
     if (mid !== before - 1) throw new Error(`close failed ${before}->${mid}`);
     await noOverlap();
     await app.close();
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 4000));
     app = await _electron.launch({ executablePath: BIN, args: ["--no-sandbox", `--user-data-dir=${user}`] });
     w = await app.firstWindow({ timeout: 60000 });
     await w.waitForLoadState("domcontentloaded");
@@ -358,5 +499,6 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   try { await app.close(); } catch {}
+  fakeOllama.close();
   process.exit(failed.length ? 1 : 0);
 })().catch((e) => { console.error("HARNESS ERROR", e); process.exit(2); });

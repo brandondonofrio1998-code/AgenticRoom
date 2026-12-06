@@ -1,4 +1,4 @@
-import { ChatBusyError, NotSignedInError, runAgent } from "@/lib/agent/run";
+import { ChatBusyError, NotSignedInError, runAgent, stopApiAgent } from "@/lib/agent/run";
 import { CliAgentError, stopCliAgent } from "@/lib/agent/cli-run";
 import { loadImages } from "@/lib/attachments";
 import { jsonError } from "@/lib/http";
@@ -43,7 +43,9 @@ export async function DELETE(request: Request) {
   try {
     if (!sameOrigin(request)) return jsonError(new Error("That request did not come from AgenticRoom."), 403);
     const body = await request.json();
-    stopCliAgent(String(body.chatId || ""));
+    const chatId = String(body.chatId || "");
+    stopCliAgent(chatId);
+    stopApiAgent(chatId);
     return Response.json({ ok: true });
   } catch (error) {
     return jsonError(error);

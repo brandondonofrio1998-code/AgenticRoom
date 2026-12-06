@@ -903,7 +903,7 @@ export function Workspace() {
 
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+      <header data-role="topbar" className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
         <Button
           variant="ghost"
           size="icon"
@@ -1014,7 +1014,7 @@ export function Workspace() {
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <aside className={`${railOpen ? "hidden md:flex" : "hidden"} w-72 shrink-0 flex-col border-r`}>{sidebar}</aside>
+        <aside data-role="sidebar" className={`${railOpen ? "hidden md:flex" : "hidden"} w-72 shrink-0 flex-col border-r`}>{sidebar}</aside>
         {narrow ? (
           <div className="stage-grid flex min-h-0 min-w-0 flex-1 flex-col">
             {visible.length > 0 && (

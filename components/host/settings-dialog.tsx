@@ -21,6 +21,17 @@ const COLORS: { id: ThemeId; label: string; ink: string; glow: string }[] = [
   { id: "signal", label: "Signal", ink: "oklch(0.15 0.03 250)", glow: "oklch(0.78 0.12 230)" },
 ];
 
+/** Whole looks: colors plus shapes, glass, bevels and fonts. Inspired by, not copied from. */
+const LOOKS: { id: ThemeId; label: string; hint: string; ink: string; glow: string }[] = [
+  { id: "glass", label: "Liquid Glass", hint: "Frosted and rounded, like modern macOS and iOS", ink: "oklch(0.9 0.06 230)", glow: "oklch(0.62 0.19 256)" },
+  { id: "material", label: "Material Expressive", hint: "Tonal surfaces and bold, soft shapes", ink: "oklch(0.93 0.04 310)", glow: "oklch(0.47 0.21 295)" },
+  { id: "aero", label: "Aero", hint: "Glossy blue glass, like Windows 7", ink: "oklch(0.8 0.08 235)", glow: "oklch(0.5 0.14 245)" },
+  { id: "handheld", label: "Handheld", hint: "Soft white shell and round buttons, handheld console style", ink: "oklch(0.96 0.005 230)", glow: "oklch(0.66 0.13 225)" },
+  { id: "classic", label: "Classic 95", hint: "Gray bevels and navy title bars, like Windows 95", ink: "oklch(0.78 0 0)", glow: "oklch(0.26 0.15 265)" },
+  { id: "tiling", label: "Tiling", hint: "Dark, gapped windows with a glowing border, Hyprland on Arch style", ink: "oklch(0.2 0.025 285)", glow: "#33ccff" },
+  { id: "yosemite", label: "Yosemite", hint: "Flat and light with traffic-light buttons, like OS X 10.10", ink: "oklch(0.95 0.003 250)", glow: "oklch(0.62 0.19 252)" },
+];
+
 export function SettingsDialog({
   open,
   state,
@@ -153,32 +164,38 @@ export function SettingsDialog({
               </label>
             </div>
           )}
-          <fieldset className="space-y-2">
-            <legend>Colors</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {COLORS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={theme === item.id}
-                  className={`flex items-center gap-2 border px-2 py-1.5 text-left ${
-                    theme === item.id ? "border-primary text-primary" : "border-border"
-                  }`}
-                  onClick={() => {
-                    themeRef.current = item.id;
-                    setTheme(item.id);
-                    document.documentElement.dataset.theme = item.id;
-                  }}
-                >
-                  <span className="inline-flex h-4 w-6 shrink-0 border border-white/20" aria-hidden>
-                    <span className="h-full w-1/2" style={{ background: item.ink }} />
-                    <span className="h-full w-1/2" style={{ background: item.glow }} />
-                  </span>
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          {([
+            ["Colors", COLORS],
+            ["Looks", LOOKS],
+          ] as const).map(([legend, items]) => (
+            <fieldset key={legend} className="space-y-2">
+              <legend>{legend}</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={theme === item.id}
+                    title={"hint" in item ? item.hint : undefined}
+                    className={`flex items-center gap-2 border px-2 py-1.5 text-left ${
+                      theme === item.id ? "border-primary text-primary" : "border-border"
+                    }`}
+                    onClick={() => {
+                      themeRef.current = item.id;
+                      setTheme(item.id);
+                      document.documentElement.dataset.theme = item.id;
+                    }}
+                  >
+                    <span className="inline-flex h-4 w-6 shrink-0 border border-white/20" aria-hidden>
+                      <span className="h-full w-1/2" style={{ background: item.ink }} />
+                      <span className="h-full w-1/2" style={{ background: item.glow }} />
+                    </span>
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ))}
           <fieldset className="space-y-1">
             <legend className="mb-1">Built-in parts</legend>
             {(

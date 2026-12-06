@@ -78,6 +78,7 @@ test("account rows never include secrets", () => {
       hostId: "urn:uuid:test",
       claudeReady: false,
       codexReady: false,
+      endpoints: [],
       chatgpt: {
         email: "person@example.com",
         name: "Person",

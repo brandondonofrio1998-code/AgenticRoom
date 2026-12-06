@@ -1,6 +1,6 @@
-import { beginSignIn, checkCli, finishGrokWithCode, chooseModel, launchCliLogin, listAccounts, saveKey, signOut } from "@/lib/accounts/connect";
+import { addEndpoint, refreshEndpoint, scanLocalServers, beginSignIn, checkCli, finishGrokWithCode, chooseModel, launchCliLogin, listAccounts, saveKey, signOut } from "@/lib/accounts/connect";
 import { isCliAgent } from "@/lib/agent/cli";
-import { isAgent } from "@/lib/accounts/secrets";
+import { isAgent, isEndpointId } from "@/lib/accounts/secrets";
 import { jsonError } from "@/lib/http";
 import { sameOrigin } from "@/lib/origin";
 
@@ -45,6 +45,23 @@ export async function POST(request: Request) {
         throw new Error("That account does not use an API key.");
       }
       await saveKey(provider, String(body.key || ""));
+      return Response.json({ accounts: await listAccounts(true) });
+    }
+    if (action === "scan") {
+      return Response.json({ found: await scanLocalServers(), accounts: await listAccounts() });
+    }
+    if (action === "endpoint-add") {
+      const id = await addEndpoint({
+        kind: String(body.kind || "custom"),
+        name: String(body.name || ""),
+        baseUrl: String(body.baseUrl || ""),
+        apiKey: String(body.key || ""),
+      });
+      return Response.json({ id, accounts: await listAccounts(true) });
+    }
+    if (action === "endpoint-refresh") {
+      if (!isEndpointId(provider)) throw new Error("That is not a model server.");
+      await refreshEndpoint(provider, typeof body.key === "string" ? body.key : undefined);
       return Response.json({ accounts: await listAccounts(true) });
     }
     if (action === "model") {

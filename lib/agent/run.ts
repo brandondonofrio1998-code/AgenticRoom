@@ -25,6 +25,16 @@ import {
 export class NotSignedInError extends Error {}
 export { ChatBusyError };
 
+const stoppers = new Map<string, AbortController>();
+
+/** Stops a model server's answer that is still being written in a window. Returns whether one was running. */
+export function stopApiAgent(chatId: string): boolean {
+  const controller = stoppers.get(chatId);
+  if (!controller) return false;
+  controller.abort(new Error("stopped"));
+  return true;
+}
+
 export async function runAgent(input: {
   chatId: string;
   canvasId: string;
@@ -83,22 +93,38 @@ async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ cha
     const asked = project ? `${projectSnapshot(project, folder)}\n\n${input.prompt}` : input.prompt;
     let spoken: { connected: boolean; text: string | null };
     let failure = "";
+    // A model server answers as it writes, so its words appear in the window while they are made.
+    const streaming = chat.agent.startsWith("local:");
+    let stream: ReturnType<typeof beginLiveAnswer> | null = null;
+    const stopper = new AbortController();
     try {
-      spoken = await replyWithAccount(chat.agent, asked, "", history, images);
+      if (streaming) {
+        stream = beginLiveAnswer(chat, name, input.shown || input.prompt, images);
+        stoppers.set(chat.id, stopper);
+      }
+      spoken = await replyWithAccount(chat.agent, asked, "", history, images, stream?.onText, stopper.signal);
     } catch (error) {
       // A dropped connection or a refused picture must not lose what the person wrote: keep the
       // message (and its pictures) in the chat and say why there was no answer.
       const raw = error instanceof Error ? error.message : "";
-      if (/cannot look at pictures/i.test(raw)) throw error;
+      if (/cannot look at pictures/i.test(raw) && !stream) throw error;
       failure = /fetch failed|timed out|timeout|aborted|ENOTFOUND|ECONN|EAI_AGAIN/i.test(raw) || !raw
         ? `Could not reach ${name}. Check your internet connection and try again.`
         : raw;
       spoken = { connected: true, text: null };
+    } finally {
+      stoppers.delete(chat.id);
     }
     if (!spoken.connected) {
+      stream?.finish(`${name} is not available any more.`, []);
       throw new NotSignedInError(`${name} is not signed in. Sign in from this window, or switch it to the local worker.`);
     }
     steps.push(spoken.text ? { label: `Asked ${name}`, detail: "Signed-in account" } : { label: `${name} did not answer`, detail: failure || "Nothing was changed" });
+    const finalText = spoken.text || failure || `${name} did not answer. Try again, or check the account in the list.`;
+    if (stream) {
+      const done = stream.finish(finalText, steps);
+      return { chat: done, canvasId: input.canvasId, changed: [] };
+    }
     const stamp = () => new Date().toISOString();
     const latest = readChat(chat.id);
     const done: ChatDoc = {
@@ -110,7 +136,7 @@ async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ cha
         {
           id: nodeId("assistant"),
           role: "assistant",
-          text: spoken.text || failure || `${name} did not answer. Try again, or check the account in the list.`,
+          text: finalText,
           at: stamp(),
           steps,
           by: name,
@@ -356,6 +382,55 @@ function answeredBy(chat: ChatDoc, steps: { label: string }[]): string {
   if (!chat.agent || chat.agent === "cursor") return "Local worker";
   const name = accountName(chat.agent);
   return steps.some((step) => step.label === `Asked ${name}`) ? name : "Local worker";
+}
+
+/**
+ * Puts the person's message and an empty live answer into the window, then keeps the answer current
+ * (at most a few times a second) as the model writes. `finish` replaces it with the final message.
+ * If the window is removed mid-answer, writes stop quietly.
+ */
+function beginLiveAnswer(chat: ChatDoc, name: string, shown: string, images: LoadedImage[]) {
+  const now = () => new Date().toISOString();
+  const answerId = nodeId("assistant");
+  const base = readChat(chat.id);
+  writeChat({
+    ...base,
+    status: "working",
+    messages: [
+      ...base.messages,
+      { id: nodeId("user"), role: "user", text: shown, at: now(), steps: [], ...(images.length ? { images: toRefs(images) } : {}) },
+      { id: answerId, role: "assistant", text: "", at: now(), steps: [], by: name, live: true },
+    ],
+  });
+  let latest = "";
+  let dirty = false;
+  const ticker = setInterval(() => {
+    if (!dirty) return;
+    dirty = false;
+    try {
+      const current = readChat(chat.id);
+      writeChat({ ...current, messages: current.messages.map((m) => (m.id === answerId ? { ...m, text: latest, live: true } : m)) });
+    } catch {
+      // The window was removed mid-answer.
+    }
+  }, 300);
+  return {
+    onText(soFar: string) {
+      latest = soFar;
+      dirty = true;
+    },
+    finish(text: string, steps: { label: string; detail: string }[]): ChatDoc {
+      clearInterval(ticker);
+      const current = readChat(chat.id);
+      const done: ChatDoc = {
+        ...current,
+        status: "idle",
+        messages: current.messages.map((m) => (m.id === answerId ? { ...m, text, steps, live: false, at: now() } : m)),
+      };
+      writeChat(done);
+      return done;
+    },
+  };
 }
 
 function nodeId(prefix: string): string {

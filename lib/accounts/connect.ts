@@ -6,9 +6,10 @@ import { listenForCallback, pkceChallenge, postForm, publicFailure, randomToken,
 import { presentAccounts } from "@/lib/accounts/present";
 import { readAccounts, writeAccounts, type AccountFile, type KeySecret, type TokenSecret } from "@/lib/accounts/secrets";
 import type { LoadedImage } from "@/lib/attachments";
-import type { AccountPublic, AgentId, UsageView } from "@/lib/types";
+import { buildEndpoint, discoverLocal, endpointReply, probeEndpoint, type EndpointInput, type Found } from "@/lib/accounts/endpoints";
+import type { AccountPublic, AgentId, BuiltinAgentId, UsageView } from "@/lib/types";
 
-const NAMES: Record<AgentId, string> = {
+const NAMES: Record<BuiltinAgentId, string> = {
   claude: "Claude Code",
   codex: "Codex",
   chatgpt: "ChatGPT",
@@ -20,7 +21,8 @@ const NAMES: Record<AgentId, string> = {
 };
 
 export function accountName(agent: AgentId): string {
-  return NAMES[agent] || agent;
+  if (agent.startsWith("local:")) return readAccounts().endpoints.find((item) => item.id === agent)?.name || agent.slice(6);
+  return NAMES[agent as BuiltinAgentId] || agent;
 }
 
 /** Whether a window set to this account can send right now. Reads only the vault's account file. */
@@ -31,6 +33,7 @@ export function isConnected(agent: AgentId): boolean {
   if (agent === "gemini") return Boolean(file.gemini?.apiKey);
   if (agent === "deepseek") return Boolean(file.deepseek?.apiKey);
   if (agent === "kimi") return Boolean(file.kimi?.apiKey);
+  if (agent.startsWith("local:")) return file.endpoints.some((item) => item.id === agent);
   return false;
 }
 
@@ -91,6 +94,7 @@ export async function listAccounts(refresh = false): Promise<AccountPublic[]> {
       gemini: errors.get("gemini") || null,
       deepseek: errors.get("deepseek") || null,
       kimi: errors.get("kimi") || null,
+      ...Object.fromEntries(file.endpoints.map((item) => [item.id, errors.get(item.id) || null])),
     },
   });
 }
@@ -177,6 +181,14 @@ export async function saveKey(provider: "gemini" | "deepseek" | "kimi", apiKey: 
 
 export function chooseModel(provider: AgentId, model: string): void {
   const file = readAccounts();
+  if (provider.startsWith("local:")) {
+    const endpoint = file.endpoints.find((item) => item.id === provider);
+    if (!endpoint) throw new Error("That model server was removed.");
+    if (!endpoint.models.some((item) => item.id === model)) throw new Error("That model is not on this server.");
+    endpoint.model = model;
+    writeAccounts(file);
+    return;
+  }
   const secret = provider === "chatgpt" ? file.chatgpt
     : provider === "grok" ? file.grok
       : provider === "gemini" ? file.gemini
@@ -198,6 +210,7 @@ export function signOut(provider: AgentId): void {
   if (provider === "gemini") delete file.gemini;
   if (provider === "deepseek") delete file.deepseek;
   if (provider === "kimi") delete file.kimi;
+  if (provider.startsWith("local:")) file.endpoints = file.endpoints.filter((item) => item.id !== provider);
   writeAccounts(file);
   errors.delete(provider);
   usageCache.at = 0;
@@ -209,8 +222,15 @@ export async function replyWithAccount(
   localReply: string,
   history: HistoryTurn[] = [],
   images: LoadedImage[] = [],
+  onText?: (soFar: string) => void,
+  signal?: AbortSignal,
 ): Promise<{ connected: boolean; text: string | null }> {
   const file = readAccounts();
+  if (agent.startsWith("local:")) {
+    const endpoint = file.endpoints.find((item) => item.id === agent);
+    if (!endpoint) return { connected: false, text: null };
+    return { connected: true, text: await endpointReply(endpoint, withLocal(prompt, localReply), history, images, onText, undefined, signal) };
+  }
   if (images.length && agent === "deepseek") {
     throw new Error("Deepseek cannot look at pictures. Use Grok, ChatGPT, Gemini, Kimi, Claude Code or Codex for this one.");
   }
@@ -629,6 +649,47 @@ async function geminiReply(secret: KeySecret, prompt: string, localReply: string
   if (!response.ok) return null;
   const body = (await response.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
   return body.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim() || null;
+}
+
+export type EndpointsView = { found: Found[] };
+
+/** Looks for model servers running on this computer that are not saved yet. */
+export async function scanLocalServers(): Promise<Found[]> {
+  const saved = new Set(readAccounts().endpoints.map((item) => item.baseUrl));
+  return (await discoverLocal()).filter((item) => !saved.has(item.baseUrl));
+}
+
+export async function addEndpoint(input: EndpointInput): Promise<AgentId> {
+  const file = readAccounts();
+  if (file.endpoints.length >= 12) throw new Error("That is plenty of servers. Remove one before adding another.");
+  const baseUrl = input.baseUrl.trim();
+  const duplicate = baseUrl && file.endpoints.find((item) => item.baseUrl === baseUrl);
+  const endpoint = await buildEndpoint(input, file.endpoints.map((item) => item.id));
+  if (duplicate || file.endpoints.some((item) => item.baseUrl === endpoint.baseUrl && item.apiKey === endpoint.apiKey)) {
+    throw new Error("That server is already in the list.");
+  }
+  file.endpoints.push(endpoint);
+  writeAccounts(file);
+  errors.delete(endpoint.id);
+  return endpoint.id;
+}
+
+/** Asks a saved server for its models again, after the person pulled or loaded a new one. */
+export async function refreshEndpoint(id: AgentId, apiKey?: string): Promise<void> {
+  const file = readAccounts();
+  const endpoint = file.endpoints.find((item) => item.id === id);
+  if (!endpoint) throw new Error("That model server was removed.");
+  if (apiKey !== undefined && apiKey.trim()) endpoint.apiKey = apiKey.trim().slice(0, 400);
+  try {
+    const probe = await probeEndpoint(endpoint.baseUrl, endpoint.apiKey);
+    endpoint.models = probe.models;
+    endpoint.vision = probe.vision;
+    if (!endpoint.model || !probe.models.some((item) => item.id === endpoint.model)) endpoint.model = probe.models[0]?.id || null;
+    errors.delete(id);
+  } catch (error) {
+    errors.set(id, error instanceof Error ? error.message : "Could not reach that server.");
+  }
+  writeAccounts(file);
 }
 
 /** Forgets the saved sign-in checks so the next one asks the tool again. */

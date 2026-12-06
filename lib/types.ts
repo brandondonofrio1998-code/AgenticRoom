@@ -17,7 +17,10 @@ export type ChatMessage = {
   live?: boolean;
 };
 
-export type AgentId = "claude" | "codex" | "chatgpt" | "grok" | "cursor" | "deepseek" | "gemini" | "kimi";
+export type BuiltinAgentId = "claude" | "codex" | "chatgpt" | "grok" | "cursor" | "deepseek" | "gemini" | "kimi";
+
+/** A built-in account, or a model server the person added: `local:<name>` (Ollama, LM Studio, any OpenAI-compatible URL). */
+export type AgentId = BuiltinAgentId | `local:${string}`;
 
 export type ChatDoc = {
   id: string;
@@ -67,7 +70,7 @@ export type UsageView = {
 export type AccountPublic = {
   id: AgentId;
   name: string;
-  connect: "oauth" | "key" | "cli" | "none";
+  connect: "oauth" | "key" | "cli" | "none" | "endpoint";
   signedIn: boolean;
   accountLabel: string | null;
   models: { id: string; name: string }[];
@@ -79,6 +82,8 @@ export type AccountPublic = {
   available: boolean;
   /** Claude Code and Codex only: whether the command-line tool is installed on this computer. */
   installed?: boolean;
+  /** Model servers the person added: where it lives and whether the chosen model can look at pictures. */
+  endpoint?: { kind: string; baseUrl: string; local: boolean; vision: boolean; hasKey: boolean };
 };
 
 export type NodeKind = "chat" | "note" | "card" | "project" | "terminal" | "web";
@@ -134,7 +139,20 @@ export type PluginFlags = {
 
 export type ProviderId = "local" | "compatible" | "claude" | "codex";
 
-export type ThemeId = "phosphor" | "amber" | "paper" | "signal";
+export const THEME_IDS = [
+  "phosphor",
+  "amber",
+  "paper",
+  "signal",
+  "glass",
+  "material",
+  "aero",
+  "handheld",
+  "classic",
+  "tiling",
+  "yosemite",
+] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
 
 export type Settings = {
   provider: ProviderId;
