@@ -33,7 +33,7 @@ export function validSession(id: unknown): id is string {
 }
 
 /** Arguments for one turn. The prompt itself always goes through stdin, never the command line. */
-export function cliArgs(agent: CliAgent, resume?: string, extra: string[] = []): string[] {
+export function cliArgs(agent: CliAgent, resume?: string, extra: string[] = [], images: string[] = []): string[] {
   if (resume && !validSession(resume)) throw new Error("That conversation id is not valid.");
   if (agent === "claude") {
     return [
@@ -47,7 +47,9 @@ export function cliArgs(agent: CliAgent, resume?: string, extra: string[] = []):
       ...(resume ? ["--resume", resume] : []),
     ];
   }
-  const common = ["--json", "--skip-git-repo-check", "-c", "sandbox_mode=workspace-write", "-c", "approval_policy=never"];
+  // Each picture gets its own -i, and every -i is followed by another flag so it cannot swallow the prompt.
+  const pictures = images.flatMap((file) => ["-i", file]);
+  const common = [...pictures, "--json", "--skip-git-repo-check", "-c", "sandbox_mode=workspace-write", "-c", "approval_policy=never"];
   return resume ? ["exec", "resume", ...common, ...extra, resume, "-"] : ["exec", ...common, ...extra, "-"];
 }
 
@@ -219,13 +221,13 @@ const IDLE_MS = 10 * 60 * 1000;
 /** Starts one turn of an agent in a folder and reports what it does as it goes. */
 export function startCli(
   agent: CliAgent,
-  input: { cwd: string; prompt: string; resume?: string; extraArgs?: string[]; extraEnv?: Record<string, string> },
+  input: { cwd: string; prompt: string; images?: string[]; resume?: string; extraArgs?: string[]; extraEnv?: Record<string, string> },
   onEvent: (event: CliEvent) => void,
   idleMs: number = IDLE_MS,
 ): CliRun {
   const found = findCommand(agent);
   if (!found) throw new Error(`${CLI_NAMES[agent]} is not installed on this computer.`);
-  const spec = launchSpec(found, cliArgs(agent, input.resume, input.extraArgs));
+  const spec = launchSpec(found, cliArgs(agent, input.resume, input.extraArgs, input.images));
   const child = spawn(spec.command, spec.args, {
     cwd: input.cwd,
     env: { ...childEnv(), ...input.extraEnv } as NodeJS.ProcessEnv,

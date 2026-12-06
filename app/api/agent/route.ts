@@ -1,5 +1,6 @@
 import { ChatBusyError, NotSignedInError, runAgent } from "@/lib/agent/run";
 import { CliAgentError, stopCliAgent } from "@/lib/agent/cli-run";
+import { loadImages } from "@/lib/attachments";
 import { jsonError } from "@/lib/http";
 import { sameOrigin } from "@/lib/origin";
 import { readSettings, readState } from "@/lib/vault";
@@ -11,12 +12,14 @@ export async function POST(request: Request) {
     if (!sameOrigin(request)) return jsonError(new Error("That request did not come from AgenticRoom."), 403);
     const body = await request.json();
     const prompt = String(body.prompt || "").trim();
-    if (!prompt) throw new Error("Write a prompt first.");
+    const images = loadImages(body.images);
+    if (!prompt && images.length === 0) throw new Error("Write a prompt first.");
     if (prompt.length > 4000) throw new Error("Keep the prompt under 4000 characters.");
     await runAgent({
       chatId: String(body.chatId || ""),
       canvasId: String(body.canvasId || ""),
-      prompt,
+      prompt: prompt || "Please look at the attached picture.",
+      images,
       shown: typeof body.shown === "string" ? body.shown.slice(0, 4000) : undefined,
       settings: readSettings(),
     });

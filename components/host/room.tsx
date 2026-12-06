@@ -4,8 +4,9 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { AttachButton, MessagePictures, PendingPictures, useAttachments } from "@/components/host/attachments";
 import { useStickToBottom } from "@/components/host/stick-to-bottom";
-import type { AccountPublic, HostState } from "@/lib/types";
+import type { AccountPublic, HostState, ImageRef } from "@/lib/types";
 
 /**
  * A conversation: the place where agent windows meet. The person speaks, then each member answers in
@@ -28,7 +29,7 @@ export function RoomBody({
   accounts: AccountPublic[];
   /** The agent window whose turn it is right now, or null when nobody is answering. */
   speaking: { chatId: string | null } | null;
-  onSay: (roomId: string, text: string) => void;
+  onSay: (roomId: string, text: string, images?: ImageRef[]) => void;
   onRound: (roomId: string) => void;
   onMembers: (roomId: string, members: string[]) => void;
   onProject: (roomId: string, projectId: string | null) => void;
@@ -37,6 +38,7 @@ export function RoomBody({
 }) {
   const room = state.rooms.find((item) => item.id === roomId);
   const [draft, setDraft] = useState("");
+  const attach = useAttachments();
   const count = room?.messages.length ?? 0;
   const lastRoomMessage = room?.messages[count - 1];
   // The agent whose turn it is writes into its own window's messages, so watch those too.
@@ -126,7 +128,10 @@ export function RoomBody({
             <p className="font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
               {message.role === "user" ? "You" : `${message.title || "Agent"} · ${message.by || "agent"}`}
             </p>
-            <p className="text-[13px] leading-5 whitespace-pre-wrap">{message.text}</p>
+            <MessagePictures images={message.images} />
+            {!(message.images?.length && message.text === "(a picture)") && (
+              <p className="text-[13px] leading-5 whitespace-pre-wrap">{message.text}</p>
+            )}
           </article>
         ))}
         {speaker && (
@@ -135,19 +140,24 @@ export function RoomBody({
           </p>
         )}
       </div>
+      <PendingPictures attach={attach} />
       <form
         className="flex gap-2 border-t p-2"
         onSubmit={(event) => {
           event.preventDefault();
           const text = draft.trim();
-          if (!text || busy || members.length === 0) return;
+          if ((!text && attach.images.length === 0) || attach.uploading || busy || members.length === 0) return;
+          const images = attach.images;
           setDraft("");
-          onSay(room.id, text);
+          attach.clear();
+          onSay(room.id, text, images);
         }}
       >
+        <AttachButton attach={attach} disabled={busy || members.length === 0} />
         <Textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
+          onPaste={attach.onPaste}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
@@ -165,7 +175,7 @@ export function RoomBody({
           </Button>
         ) : (
           <>
-            <Button type="submit" disabled={!draft.trim() || members.length === 0}>
+            <Button type="submit" disabled={(!draft.trim() && attach.images.length === 0) || attach.uploading || members.length === 0}>
               Send
             </Button>
             {room.messages.length > 0 && members.length > 1 && (

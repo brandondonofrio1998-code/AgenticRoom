@@ -11,7 +11,8 @@ export type Speaker = { chatId: string; title: string; account: string };
 export function transcriptText(messages: RoomMessage[]): string {
   const lines = messages.map((message) => {
     const who = message.role === "user" ? "Person" : `${message.title || "Agent"} (${message.by || "agent"})`;
-    return `${who}: ${message.text.trim()}`;
+    const pictures = message.images?.length ? ` [attached ${message.images.length === 1 ? "a picture" : `${message.images.length} pictures`}]` : "";
+    return `${who}: ${message.text.trim()}${pictures}`;
   });
   let out = "";
   for (let i = lines.length - 1; i >= 0; i -= 1) {

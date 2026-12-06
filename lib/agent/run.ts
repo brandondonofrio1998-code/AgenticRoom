@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { accountName, isConnected, replyWithAccount } from "@/lib/accounts/connect";
+import { toRefs, type LoadedImage } from "@/lib/attachments";
 import { isCliAgent } from "@/lib/agent/cli";
 import { runCliAgent } from "@/lib/agent/cli-run";
 import { boundedHistory, type HistoryTurn } from "@/lib/agent/history";
@@ -32,6 +33,8 @@ export async function runAgent(input: {
   shown?: string;
   /** Work in this project for this turn only, without changing the window's own project. */
   projectId?: string | null;
+  /** Pictures the person attached to this message. */
+  images?: LoadedImage[];
   settings: Settings;
 }): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
   const chat = readChat(input.chatId);
@@ -39,7 +42,7 @@ export async function runAgent(input: {
   return withChatLock(chat.id, async () => {
     if (isCliAgent(chat.agent)) {
       // Claude Code and Codex do the work themselves, in the project folder, and stream into the window.
-      await runCliAgent({ chatId: chat.id, prompt: input.prompt, shown: input.shown, projectId: input.projectId });
+      await runCliAgent({ chatId: chat.id, prompt: input.prompt, shown: input.shown, projectId: input.projectId, images: input.images });
       return { chat: readChat(chat.id), canvasId: input.canvasId, changed: [] };
     }
     return runApiAgent(input);
@@ -49,6 +52,10 @@ export async function runAgent(input: {
 async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
   const chat = readChat(input.chatId);
   const history = boundedHistory(chat.messages);
+  const images = input.images || [];
+  if (images.length && !chat.agent) {
+    throw new Error("The local worker cannot look at pictures. Choose an account for this window first.");
+  }
   if (chat.agent && !isConnected(chat.agent)) {
     throw new NotSignedInError(
       `${accountName(chat.agent)} is not signed in. Sign in from this window, or switch it to the local worker.`,
@@ -74,11 +81,24 @@ async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ cha
     const name = accountName(chat.agent);
     const steps: { label: string; detail: string }[] = [];
     const asked = project ? `${projectSnapshot(project, folder)}\n\n${input.prompt}` : input.prompt;
-    const spoken = await replyWithAccount(chat.agent, asked, "", history);
+    let spoken: { connected: boolean; text: string | null };
+    let failure = "";
+    try {
+      spoken = await replyWithAccount(chat.agent, asked, "", history, images);
+    } catch (error) {
+      // A dropped connection or a refused picture must not lose what the person wrote: keep the
+      // message (and its pictures) in the chat and say why there was no answer.
+      const raw = error instanceof Error ? error.message : "";
+      if (/cannot look at pictures/i.test(raw)) throw error;
+      failure = /fetch failed|timed out|timeout|aborted|ENOTFOUND|ECONN|EAI_AGAIN/i.test(raw) || !raw
+        ? `Could not reach ${name}. Check your internet connection and try again.`
+        : raw;
+      spoken = { connected: true, text: null };
+    }
     if (!spoken.connected) {
       throw new NotSignedInError(`${name} is not signed in. Sign in from this window, or switch it to the local worker.`);
     }
-    steps.push(spoken.text ? { label: `Asked ${name}`, detail: "Signed-in account" } : { label: `${name} did not answer`, detail: "Nothing was changed" });
+    steps.push(spoken.text ? { label: `Asked ${name}`, detail: "Signed-in account" } : { label: `${name} did not answer`, detail: failure || "Nothing was changed" });
     const stamp = () => new Date().toISOString();
     const latest = readChat(chat.id);
     const done: ChatDoc = {
@@ -86,11 +106,11 @@ async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ cha
       status: "idle",
       messages: [
         ...latest.messages,
-        { id: nodeId("user"), role: "user", text: input.shown || input.prompt, at: stamp(), steps: [] },
+        { id: nodeId("user"), role: "user", text: input.shown || input.prompt, at: stamp(), steps: [], ...(images.length ? { images: toRefs(images) } : {}) },
         {
           id: nodeId("assistant"),
           role: "assistant",
-          text: spoken.text || `${name} did not answer. Try again, or check the account in the list.`,
+          text: spoken.text || failure || `${name} did not answer. Try again, or check the account in the list.`,
           at: stamp(),
           steps,
           by: name,

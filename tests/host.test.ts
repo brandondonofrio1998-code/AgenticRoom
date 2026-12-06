@@ -15,7 +15,7 @@ import { compareSemver } from "../lib/semver";
 import { fromRelease } from "../lib/updates";
 import { HOST_VERSION } from "../lib/version";
 import { addProject, ensureVault, listChats, listProjects, projectFiles, readCanvas, readState, removeProject, resetVault } from "../lib/vault";
-import { GAP, MIN_W, clampRect, placeRect, snapMove, snapResize, tileRects } from "../lib/windows";
+import { GAP, MIN_H, MIN_W, TILE_KINDS, clampRect, findOverlap, placeWindow, resizeWindows, resolveDrop, snapMove, tileRects } from "../lib/windows";
 import { NotSignedInError } from "../lib/agent/run";
 import { finishGrokWithCode } from "../lib/accounts/connect";
 import type { ChatDoc, Settings } from "../lib/types";
@@ -364,39 +364,88 @@ test("windows snap to the workspace edges and to each other", () => {
   assert.ok(off.rect.x >= 0 && off.rect.y + off.rect.h <= bounds.h, "stays inside the workspace");
 });
 
-test("resizing snaps the moving edge and keeps a minimum size", () => {
+test("resizing pushes the neighbours that share the edge, and never overlaps", () => {
   const bounds = { w: 1200, h: 800 };
-  const other = { x: 700, y: 6, w: 400, h: 500 };
-  const grown = snapResize({ x: 6, y: 6, w: 680, h: 400 }, "e", [other], bounds);
-  assert.equal(grown.rect.x + grown.rect.w, other.x - GAP);
-  const tiny = snapResize({ x: 6, y: 6, w: 20, h: 20 }, "se", [], bounds);
-  assert.ok(tiny.rect.w >= MIN_W && tiny.rect.h >= 200);
-  const tall = snapResize({ x: 6, y: 6, w: 400, h: 786 }, "s", [], bounds);
-  assert.equal(tall.rect.y + tall.rect.h, bounds.h - GAP);
+  const left = { x: 6, y: 6, w: 580, h: 788 };
+  const right = { x: 592, y: 6, w: 602, h: 788 };
+  const grown = resizeWindows({ a: left, b: right }, "a", "e", 100, 0, bounds, 0);
+  assert.equal(grown.layout.a.w, 680);
+  assert.equal(grown.layout.b.x, 692, "the neighbour keeps its gap");
+  assert.equal(grown.layout.b.x + grown.layout.b.w, right.x + right.w, "and keeps its far edge");
+  const shrunk = resizeWindows({ a: left, b: right }, "a", "e", -100, 0, bounds, 0);
+  assert.equal(shrunk.layout.b.x, 492, "shrinking gives the neighbour the space");
+  const far = resizeWindows({ a: left, b: right }, "a", "e", 900, 0, bounds, 0);
+  assert.equal(far.layout.b.w, MIN_W, "the neighbour stops at its minimum");
+  const fromRight = resizeWindows({ a: left, b: right }, "b", "w", -100, 0, bounds, 0);
+  assert.equal(fromRight.layout.b.x, 492);
+  assert.equal(fromRight.layout.a.w, 480, "the divider works from either side");
+  assert.equal(findOverlap(fromRight.layout), null);
+
+  // A divider between stacked windows moves them together.
+  const stack = { a: { x: 6, y: 6, w: 580, h: 390 }, c: { x: 6, y: 402, w: 580, h: 392 }, b: right };
+  const both = resizeWindows(stack, "a", "e", 50, 0, bounds, 0);
+  assert.equal(both.layout.c.w, 630);
+  assert.equal(findOverlap(both.layout), null);
+
+  // Growing into free space stops at a window in the way, and snaps to the workspace edge.
+  const blocker = { x: 700, y: 6, w: 400, h: 500 };
+  const stopped = resizeWindows({ a: { x: 6, y: 6, w: 300, h: 400 }, o: blocker }, "a", "e", 900, 0, bounds, 0);
+  assert.equal(stopped.layout.a.x + stopped.layout.a.w, blocker.x - GAP);
+  const edge = resizeWindows({ a: { x: 6, y: 6, w: 300, h: 400 } }, "a", "se", 2000, 2000, bounds, 0);
+  assert.equal(edge.layout.a.x + edge.layout.a.w, bounds.w - GAP);
+  assert.equal(edge.layout.a.y + edge.layout.a.h, bounds.h - GAP);
+  const tiny = resizeWindows({ a: { x: 6, y: 6, w: 400, h: 400 } }, "a", "se", -2000, -2000, bounds, 0);
+  assert.ok(tiny.layout.a.w >= MIN_W && tiny.layout.a.h >= MIN_H);
+  const snapped = resizeWindows({ a: { x: 6, y: 6, w: 300, h: 400 } }, "a", "e", 888, 0, bounds);
+  assert.equal(snapped.guides[0]?.axis, "x");
+  const top = resizeWindows({ a: { x: 6, y: 300, w: 400, h: 300 }, o: { x: 6, y: 6, w: 400, h: 288 } }, "a", "n", 0, -50, bounds, 0);
+  assert.equal(top.layout.a.y, 250);
+  assert.equal(top.layout.o.h, 238, "dragging a top edge shrinks the window above");
 });
 
-test("tiling fills the workspace without overlap, and new windows find room", () => {
+test("dropping a window swaps with the one it covers, or lands in free space", () => {
   const bounds = { w: 1200, h: 800 };
-  for (const count of [1, 2, 3, 4, 5, 7]) {
-    const rects = tileRects(count, bounds);
-    assert.equal(rects.length, count);
-    for (const r of rects) {
-      assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= bounds.w && r.y + r.h <= bounds.h, `inside for ${count}`);
-    }
-    for (let i = 0; i < rects.length; i += 1) {
-      for (let j = i + 1; j < rects.length; j += 1) {
-        const a = rects[i];
-        const b = rects[j];
-        const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-        assert.equal(overlap, false, `no overlap for ${count}`);
+  const layout = { a: { x: 6, y: 6, w: 580, h: 788 }, b: { x: 592, y: 6, w: 602, h: 788 } };
+  const swap = resolveDrop(layout, "a", { x: 400, y: 100, w: 580, h: 788 }, bounds);
+  assert.equal(swap.swapWith, "b");
+  assert.deepEqual(swap.layout.a, layout.b);
+  assert.deepEqual(swap.layout.b, layout.a);
+  assert.equal(findOverlap(swap.layout), null);
+  const free = resolveDrop({ a: { x: 6, y: 6, w: 300, h: 300 }, b: { x: 600, y: 6, w: 300, h: 300 } }, "a", { x: 100, y: 400, w: 300, h: 300 }, bounds);
+  assert.equal(free.swapWith, null);
+  const nudge = resolveDrop({ a: { x: 6, y: 6, w: 300, h: 300 }, b: { x: 600, y: 6, w: 300, h: 300 } }, "a", { x: 330, y: 10, w: 300, h: 300 }, bounds);
+  assert.equal(findOverlap(nudge.layout), null, "a small overlap is nudged clear");
+});
+
+test("every tile layout fills the workspace without overlap, and new windows find room", () => {
+  const bounds = { w: 1200, h: 800 };
+  for (const { kind } of TILE_KINDS) {
+    for (const count of [1, 2, 3, 4, 5, 7]) {
+      const rects = tileRects(count, bounds, kind);
+      assert.equal(rects.length, count);
+      for (const r of rects) {
+        assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= bounds.w && r.y + r.h <= bounds.h, `inside for ${kind} ${count}`);
       }
+      assert.equal(findOverlap(Object.fromEntries(rects.map((r, i) => [String(i), r]))), null, `no overlap for ${kind} ${count}`);
     }
   }
+  const main = tileRects(3, bounds, "main-left");
+  assert.ok(main[0].w > main[1].w && main[0].h > main[1].h, "the first window is the big one");
   assert.equal(tileRects(3, { w: 700, h: 600 }).every((r) => r.w >= MIN_W), true, "drops columns when narrow");
-  const first = placeRect([], bounds);
+  assert.equal(tileRects(5, { w: 700, h: 600 }, "columns").every((r) => r.w >= MIN_W), true, "falls back when too narrow");
+
+  const first = placeWindow({}, bounds).rect;
   assert.equal(first.x, GAP);
-  const second = placeRect([first], bounds);
+  const second = placeWindow({ a: first }, bounds).rect;
   assert.equal(second.x, first.x + first.w + GAP);
+  // Keep adding windows: they always fit without overlap, splitting or re-tiling when full.
+  let layout: Record<string, ReturnType<typeof clampRect>> = {};
+  for (let i = 0; i < 9; i += 1) {
+    const placed = placeWindow(layout, bounds);
+    layout = { ...layout, ...placed.changes, [`w${i}`]: placed.rect };
+    assert.equal(findOverlap(layout), null, `no overlap after ${i + 1} windows`);
+    for (const r of Object.values(layout)) assert.ok(r.x + r.w <= bounds.w && r.y + r.h <= bounds.h);
+  }
   assert.deepEqual(clampRect({ x: 5000, y: 5000, w: 400, h: 300 }, bounds), { x: 800, y: 500, w: 400, h: 300 });
 });
 

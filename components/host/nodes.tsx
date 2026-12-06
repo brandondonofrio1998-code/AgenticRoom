@@ -4,11 +4,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { AttachButton, MessagePictures, PendingPictures, useAttachments } from "@/components/host/attachments";
 import { SignInControls } from "@/components/host/accounts";
 import { useStickToBottom } from "@/components/host/stick-to-bottom";
 import { MiniMarkdown } from "@/components/host/markdown";
 import { ProjectFiles } from "@/components/host/project-files";
-import type { AccountPublic, CanvasNode, HostState, Step } from "@/lib/types";
+import type { AccountPublic, CanvasNode, HostState, ImageRef, Step } from "@/lib/types";
 
 export type AccountHooks = {
   accounts: AccountPublic[];
@@ -30,7 +31,7 @@ export function NodeBody({
   state: HostState;
   previewNonce: number;
   busy: boolean;
-  onSend: (chatId: string, prompt: string) => void;
+  onSend: (chatId: string, prompt: string, images?: ImageRef[]) => void;
   onTerminal: (projectId: string, command: string) => Promise<string>;
   accountHooks?: AccountHooks;
 }) {
@@ -107,11 +108,12 @@ function ChatBody({
   node: CanvasNode;
   state: HostState;
   busy: boolean;
-  onSend: (chatId: string, prompt: string) => void;
+  onSend: (chatId: string, prompt: string, images?: ImageRef[]) => void;
   accountHooks?: AccountHooks;
 }) {
   const chat = state.chats.find((item) => item.id === node.chatId);
   const [draft, setDraft] = useState("");
+  const attach = useAttachments();
   const lastMessage = chat?.messages[chat.messages.length - 1];
   const progress = `${chat?.messages.length}:${lastMessage?.text.length}:${lastMessage?.steps.length}`;
   // Keep the newest words in view while an agent writes, unless the person scrolled up to read.
@@ -127,6 +129,9 @@ function ChatBody({
   const onThisComputer = chat.agent === "claude" || chat.agent === "codex";
   const unavailable = Boolean(account && account.available === false);
   const needsFolder = onThisComputer && !project;
+  // Pictures need an account that can see them: the local worker and Deepseek cannot.
+  const canSeePictures = Boolean(chat.agent) && chat.agent !== "deepseek" && chat.agent !== "cursor";
+  const hasContent = Boolean(draft.trim()) || attach.images.length > 0;
 
   return (
     <div className="flex h-full flex-col">
@@ -151,6 +156,7 @@ function ChatBody({
             {message.role === "assistant" && message.steps.length > 0 && (message.id === last?.id || message.live) && (
               <StepList id={message.id} steps={message.steps} live={Boolean(message.live)} />
             )}
+            <MessagePictures images={message.images} />
             {message.text && <p className="text-[13px] leading-5 whitespace-pre-wrap">{message.text}</p>}
             {message.live && (
               <p className="text-[12px] text-primary" aria-live="polite">
@@ -189,19 +195,24 @@ function ChatBody({
           </div>
         )}
       </div>
+      <PendingPictures attach={attach} />
       <form
         className="flex gap-2 border-t p-2"
         onSubmit={(event) => {
           event.preventDefault();
           const prompt = draft.trim();
-          if (!prompt || working || blocked || !node.chatId) return;
+          if ((!prompt && attach.images.length === 0) || attach.uploading || working || blocked || !node.chatId) return;
+          const images = attach.images;
           setDraft("");
-          onSend(node.chatId, prompt);
+          attach.clear();
+          onSend(node.chatId, prompt, images);
         }}
       >
+        {canSeePictures && <AttachButton attach={attach} disabled={working || blocked} />}
         <Textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
+          onPaste={canSeePictures ? attach.onPaste : undefined}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
@@ -229,7 +240,7 @@ function ChatBody({
           </Button>
         ) : (
           <>
-            <Button type="submit" disabled={working || blocked || !draft.trim()}>
+            <Button type="submit" disabled={working || blocked || attach.uploading || !hasContent}>
               Send
             </Button>
           </>

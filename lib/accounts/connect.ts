@@ -5,6 +5,7 @@ import { deepseekBalance, grokRemaining, kimiBalance, listedModels } from "@/lib
 import { listenForCallback, pkceChallenge, postForm, publicFailure, randomToken, verifyIdToken } from "@/lib/accounts/oauth";
 import { presentAccounts } from "@/lib/accounts/present";
 import { readAccounts, writeAccounts, type AccountFile, type KeySecret, type TokenSecret } from "@/lib/accounts/secrets";
+import type { LoadedImage } from "@/lib/attachments";
 import type { AccountPublic, AgentId, UsageView } from "@/lib/types";
 
 const NAMES: Record<AgentId, string> = {
@@ -207,27 +208,31 @@ export async function replyWithAccount(
   prompt: string,
   localReply: string,
   history: HistoryTurn[] = [],
+  images: LoadedImage[] = [],
 ): Promise<{ connected: boolean; text: string | null }> {
   const file = readAccounts();
+  if (images.length && agent === "deepseek") {
+    throw new Error("Deepseek cannot look at pictures. Use Grok, ChatGPT, Gemini, Kimi, Claude Code or Codex for this one.");
+  }
   if (agent === "chatgpt") {
     if (!file.chatgpt) return { connected: false, text: null };
-    return { connected: true, text: await tokenReply(file, "chatgpt", prompt, localReply, history) };
+    return { connected: true, text: await tokenReply(file, "chatgpt", prompt, localReply, history, images) };
   }
   if (agent === "grok") {
     if (!file.grok) return { connected: false, text: null };
-    return { connected: true, text: await tokenReply(file, "grok", prompt, localReply, history) };
+    return { connected: true, text: await tokenReply(file, "grok", prompt, localReply, history, images) };
   }
   if (agent === "gemini") {
     if (!file.gemini) return { connected: false, text: null };
-    return { connected: true, text: await geminiReply(file.gemini, prompt, localReply, history) };
+    return { connected: true, text: await geminiReply(file.gemini, prompt, localReply, history, images) };
   }
   if (agent === "deepseek") {
     if (!file.deepseek) return { connected: false, text: null };
-    return { connected: true, text: await chatReply("https://api.deepseek.com/chat/completions", file.deepseek, prompt, localReply, history) };
+    return { connected: true, text: await chatReply("https://api.deepseek.com/chat/completions", file.deepseek, prompt, localReply, history, images) };
   }
   if (agent === "kimi") {
     if (!file.kimi) return { connected: false, text: null };
-    return { connected: true, text: await chatReply("https://api.moonshot.ai/v1/chat/completions", file.kimi, prompt, localReply, history) };
+    return { connected: true, text: await chatReply("https://api.moonshot.ai/v1/chat/completions", file.kimi, prompt, localReply, history, images) };
   }
   return { connected: false, text: null };
 }
@@ -519,21 +524,21 @@ async function freshToken(file: AccountFile, provider: "chatgpt" | "grok"): Prom
   return secret.accessToken;
 }
 
-async function tokenReply(file: AccountFile, provider: "chatgpt" | "grok", prompt: string, localReply: string, history: HistoryTurn[]): Promise<string | null> {
+async function tokenReply(file: AccountFile, provider: "chatgpt" | "grok", prompt: string, localReply: string, history: HistoryTurn[], images: LoadedImage[]): Promise<string | null> {
   const secret = provider === "chatgpt" ? file.chatgpt : file.grok;
   if (!secret?.model) return null;
   const token = await freshToken(file, provider);
-  if (provider === "grok") return chatReply("https://api.x.ai/v1/chat/completions", { ...secret, apiKey: token }, prompt, localReply, history);
-  return chatGptReply(file, token, secret, prompt, localReply, history);
+  if (provider === "grok") return chatReply("https://api.x.ai/v1/chat/completions", { ...secret, apiKey: token }, prompt, localReply, history, images);
+  return chatGptReply(file, token, secret, prompt, localReply, history, images);
 }
 
-async function chatGptReply(file: AccountFile, token: string, secret: TokenSecret, prompt: string, localReply: string, history: HistoryTurn[]): Promise<string | null> {
+async function chatGptReply(file: AccountFile, token: string, secret: TokenSecret, prompt: string, localReply: string, history: HistoryTurn[], images: LoadedImage[] = []): Promise<string | null> {
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({
       model: secret.model,
-      input: [...history.map((turn) => ({ role: turn.role, content: turn.text })), { role: "user", content: withLocal(prompt, localReply) }],
+      input: [...history.map((turn) => ({ role: turn.role, content: turn.text })), { role: "user", content: images.length ? [{ type: "input_text", text: withLocal(prompt, localReply) }, ...images.map((image) => ({ type: "input_image", image_url: `data:${image.mime};base64,${image.base64}` }))] : withLocal(prompt, localReply) }],
       store: false,
       stream: true,
     }),
@@ -574,7 +579,7 @@ async function chatGptReply(file: AccountFile, token: string, secret: TokenSecre
   return completed ? text.trim() || null : null;
 }
 
-async function chatReply(url: string, secret: { apiKey: string; model: string | null }, prompt: string, localReply: string, history: HistoryTurn[]): Promise<string | null> {
+async function chatReply(url: string, secret: { apiKey: string; model: string | null }, prompt: string, localReply: string, history: HistoryTurn[], images: LoadedImage[] = []): Promise<string | null> {
   if (!secret.model) return null;
   const response = await fetch(url, {
     method: "POST",
@@ -587,17 +592,25 @@ async function chatReply(url: string, secret: { apiKey: string; model: string | 
       messages: [
         { role: "system", content: "You are an agent inside AgenticRoom. The local worker already edited files when it could. Add a short note. Do not invent file changes." },
         ...history.map((turn) => ({ role: turn.role, content: turn.text })),
-        { role: "user", content: withLocal(prompt, localReply) },
+        {
+          role: "user",
+          content: images.length
+            ? [{ type: "text", text: withLocal(prompt, localReply) }, ...images.map((image) => ({ type: "image_url", image_url: { url: `data:${image.mime};base64,${image.base64}` } }))]
+            : withLocal(prompt, localReply),
+        },
       ],
     }),
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(images.length ? 60000 : 30000),
   });
+  if (!response.ok && images.length) {
+    throw new Error(`The model did not accept the picture${response.status === 400 || response.status === 404 ? ". Pick a model that can see images in the account list" : ""} (${response.status}).`);
+  }
   if (!response.ok) return null;
   const body = (await response.json()) as { choices?: { message?: { content?: string } }[] };
   return body.choices?.[0]?.message?.content?.trim() || null;
 }
 
-async function geminiReply(secret: KeySecret, prompt: string, localReply: string, history: HistoryTurn[]): Promise<string | null> {
+async function geminiReply(secret: KeySecret, prompt: string, localReply: string, history: HistoryTurn[], images: LoadedImage[] = []): Promise<string | null> {
   if (!secret.model) return null;
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(secret.model)}:generateContent?key=${encodeURIComponent(secret.apiKey)}`,
@@ -607,7 +620,7 @@ async function geminiReply(secret: KeySecret, prompt: string, localReply: string
       body: JSON.stringify({
         contents: [
           ...history.map((turn) => ({ role: turn.role === "assistant" ? "model" : "user", parts: [{ text: turn.text }] })),
-          { role: "user", parts: [{ text: withLocal(prompt, localReply) }] },
+          { role: "user", parts: [{ text: withLocal(prompt, localReply) }, ...images.map((image) => ({ inline_data: { mime_type: image.mime, data: image.base64 } }))] },
         ],
       }),
       signal: AbortSignal.timeout(30000),
