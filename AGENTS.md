@@ -5,7 +5,7 @@ AgenticRoom is a free, local, single-person workspace for running AI agents side
 ## Stack
 
 - Next.js 15 App Router, React 19, TypeScript, Tailwind 4, shadcn/ui.
-- Fonts: Share Tech Mono for titles, JetBrains Mono for body. Square corners, dark phosphor field. Themes are `phosphor`, `amber`, `paper`, `signal` in `app/globals.css`, chosen in Settings.
+- Fonts: Share Tech Mono for titles, JetBrains Mono for body. Square corners, dark phosphor field. Color themes `phosphor`, `amber`, `paper`, `signal` live in `app/globals.css`; whole-look themes `glass`, `material`, `aero`, `handheld`, `classic`, `tiling`, `yosemite` live in `app/themes.css` (CSS only, no logos or font files). All are chosen in Settings and listed in `THEME_IDS` (`lib/types.ts`).
 - Desktop: Electron (`desktop/main.mjs`) starts the Next standalone server from the app's resources and keeps the vault in the app-data folder.
 
 ## Commands

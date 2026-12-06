@@ -347,6 +347,7 @@ export function Desk({
             key={win.id}
             id={`pane-${win.id}`}
             aria-label={win.title}
+            data-focused={focused ? "true" : "false"}
             className={`desk-window ${dragging ? "" : "glide"} absolute flex flex-col border bg-card ${
               focused ? "border-primary/70 shadow-[0_0_0_1px_var(--primary),0_12px_32px_rgb(0_0_0/0.45)]" : "border-border shadow-[0_8px_24px_rgb(0_0_0/0.35)]"
             } ${active ? "ring-1 ring-primary/40" : ""}`}

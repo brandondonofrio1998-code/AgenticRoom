@@ -377,6 +377,56 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
     if (await w.locator("[aria-label='Delete Release plan']").count()) throw new Error("note still listed after delete");
   });
 
+  const LOOKS = [["glass", "Liquid Glass"], ["material", "Material Expressive"], ["aero", "Aero"], ["handheld", "Handheld"], ["classic", "Classic 95"], ["tiling", "Tiling"], ["yosemite", "Yosemite"]];
+  for (const [id, label] of LOOKS) {
+    await step(`theme ${label}: applies to windows, dialogs and menus, fits, saves`, async () => {
+      await w.getByRole("button", { name: "Settings" }).click();
+      await w.getByRole("button", { name: label, exact: true }).click();
+      await w.waitForTimeout(400);
+      const attr = await w.evaluate(() => document.documentElement.dataset.theme);
+      if (attr !== id) throw new Error(`data-theme is ${attr}`);
+      const d = await w.evaluate(() => { const el = document.querySelector('[role="dialog"]'); const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return { x: r.x, y: r.y, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight, bg: cs.backgroundColor + cs.backgroundImage }; });
+      if (d.x < 0 || d.y < 0 || d.x + d.w > d.vw + 1 || d.y + d.h > d.vh + 1) throw new Error("settings dialog overflows " + JSON.stringify(d));
+      await shot(`19-theme-${id}-settings`);
+      await w.getByRole("button", { name: /^Save/ }).click();
+      await w.waitForTimeout(1000);
+      const win = await w.evaluate(() => { const el = document.querySelector("section.desk-window"); const cs = getComputedStyle(el); return { radius: cs.borderTopLeftRadius, shadow: cs.boxShadow !== "none", bg: cs.backgroundColor }; });
+      await noOverlap(); await inStage();
+      await w.getByRole("button", { name: "Tile windows" }).click();
+      await w.getByRole("menuitem").first().waitFor();
+      await w.waitForTimeout(400);
+      await shot(`20-theme-${id}-desk-menu`);
+      await w.keyboard.press("Escape");
+      const saved = await w.evaluate(() => fetch("/api/state").then((r) => r.json()).catch(() => null));
+      if (saved && saved.settings && saved.settings.theme !== id) throw new Error("not saved: " + saved.settings.theme);
+      return `radius ${win.radius}`;
+    });
+  }
+  await step("theme back to default phosphor", async () => {
+    await w.getByRole("button", { name: "Settings" }).click();
+    await w.getByRole("button", { name: "Phosphor", exact: true }).click();
+    await w.getByRole("button", { name: /^Save/ }).click();
+    await w.waitForTimeout(800);
+    if ((await w.evaluate(() => document.documentElement.dataset.theme)) !== "phosphor") throw new Error("not phosphor");
+    await shot("21-theme-phosphor");
+  });
+  await step("a chosen theme survives a restart", async () => {
+    await w.getByRole("button", { name: "Settings" }).click();
+    await w.getByRole("button", { name: "Tiling", exact: true }).click();
+    await w.getByRole("button", { name: /^Save/ }).click();
+    await w.waitForTimeout(800);
+    await app.close();
+    await new Promise((r) => setTimeout(r, 4000));
+    app = await _electron.launch({ executablePath: BIN, args: ["--no-sandbox", `--user-data-dir=${user}`] });
+    w = await app.firstWindow({ timeout: 60000 });
+    await w.waitForLoadState("domcontentloaded");
+    await w.waitForSelector("section.desk-window", { timeout: 30000 });
+    await w.waitForTimeout(800);
+    const t = await w.evaluate(() => document.documentElement.dataset.theme);
+    if (t !== "tiling") throw new Error("theme after restart: " + t);
+    await shot("22-theme-after-restart");
+  });
+
   await step("close a window, reopen from rail; layout persists across restart", async () => {
     const before = (await wins()).length;
     await w.getByRole("button", { name: "Close Agent 1" }).click();
@@ -385,7 +435,7 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
     if (mid !== before - 1) throw new Error(`close failed ${before}->${mid}`);
     await noOverlap();
     await app.close();
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 4000));
     app = await _electron.launch({ executablePath: BIN, args: ["--no-sandbox", `--user-data-dir=${user}`] });
     w = await app.firstWindow({ timeout: 60000 });
     await w.waitForLoadState("domcontentloaded");

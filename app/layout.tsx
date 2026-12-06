@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Share_Tech_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono, Nunito, Roboto, Share_Tech_Mono } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
@@ -13,6 +13,10 @@ const shareTech = Share_Tech_Mono({
   subsets: ["latin"],
   variable: "--font-share-tech",
 });
+
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito" });
+const roboto = Roboto({ weight: ["400", "500", "700"], subsets: ["latin"], variable: "--font-roboto" });
 
 export const metadata: Metadata = {
   title: "AgenticRoom",
@@ -32,7 +36,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" data-theme="phosphor">
-      <body className={`${jetbrains.variable} ${shareTech.variable} antialiased`}>
+      <body className={`${jetbrains.variable} ${shareTech.variable} ${inter.variable} ${nunito.variable} ${roboto.variable} antialiased`}>
         <TooltipProvider>{children}</TooltipProvider>
       </body>
     </html>

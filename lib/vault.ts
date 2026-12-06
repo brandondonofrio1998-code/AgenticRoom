@@ -18,6 +18,7 @@ import type {
   SettingsPublic,
   ThemeId,
 } from "@/lib/types";
+import { THEME_IDS } from "@/lib/types";
 import { HOST_VERSION } from "@/lib/version";
 import { checkUpdates } from "@/lib/updates";
 import { cliAgentsEnabled } from "@/lib/agent/cli";
@@ -579,7 +580,7 @@ function isSampleNode(node: CanvasNode, removedChats: Set<string>): boolean {
 }
 
 function isTheme(value: unknown): value is ThemeId {
-  return value === "phosphor" || value === "amber" || value === "paper" || value === "signal";
+  return typeof value === "string" && (THEME_IDS as readonly string[]).includes(value);
 }
 
 export function uniqueRelative(relativePath: string): string {

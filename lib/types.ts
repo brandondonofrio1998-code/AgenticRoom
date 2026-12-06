@@ -134,7 +134,20 @@ export type PluginFlags = {
 
 export type ProviderId = "local" | "compatible" | "claude" | "codex";
 
-export type ThemeId = "phosphor" | "amber" | "paper" | "signal";
+export const THEME_IDS = [
+  "phosphor",
+  "amber",
+  "paper",
+  "signal",
+  "glass",
+  "material",
+  "aero",
+  "handheld",
+  "classic",
+  "tiling",
+  "yosemite",
+] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
 
 export type Settings = {
   provider: ProviderId;
