@@ -168,7 +168,7 @@ test("requests from another site are refused", () => {
 });
 
 test("Claude Code and Codex are listed as desktop only elsewhere", () => {
-  const file = { hostId: "x", claudeReady: true, codexReady: true };
+  const file = { hostId: "x", claudeReady: true, codexReady: true, endpoints: [] };
   const cli = { claude: { installed: true, signedIn: true }, codex: { installed: false, signedIn: false } };
   const web = presentAccounts(file, { cli, cliAgents: false, usage: {}, waiting: {}, errors: {} });
   for (const id of ["claude", "codex"]) {

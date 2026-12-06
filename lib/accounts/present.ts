@@ -1,7 +1,8 @@
 import type { AccountFile } from "@/lib/accounts/secrets";
-import type { AccountPublic, AgentId, UsageView } from "@/lib/types";
+import { isLocalUrl } from "@/lib/accounts/endpoints";
+import type { AccountPublic, AgentId, BuiltinAgentId, UsageView } from "@/lib/types";
 
-const CATALOG: { id: AgentId; name: string; connect: AccountPublic["connect"] }[] = [
+const CATALOG: { id: BuiltinAgentId; name: string; connect: AccountPublic["connect"] }[] = [
   { id: "claude", name: "Claude Code", connect: "cli" },
   { id: "codex", name: "Codex", connect: "cli" },
   { id: "chatgpt", name: "ChatGPT", connect: "oauth" },
@@ -12,7 +13,7 @@ const CATALOG: { id: AgentId; name: string; connect: AccountPublic["connect"] }[
   { id: "kimi", name: "Kimi", connect: "key" },
 ];
 
-const SIGNED_OUT: Record<AgentId, UsageView> = {
+const SIGNED_OUT: Record<BuiltinAgentId, UsageView> = {
   claude: {
     remainingPercent: null,
     summary: "Sign in",
@@ -66,7 +67,7 @@ export function presentAccounts(
     errors: Partial<Record<AgentId, string | null>>;
   },
 ): AccountPublic[] {
-  return CATALOG.map((agent) => {
+  const built = CATALOG.map((agent) => {
     const cli = agent.id === "claude" || agent.id === "codex" ? extra.cli[agent.id] : null;
     const available = cli ? extra.cliAgents : true;
     const signedIn = available && signed(agent.id, file, extra);
@@ -93,6 +94,37 @@ export function presentAccounts(
       ...(cli ? { installed: cli.installed } : {}),
     };
   });
+  const servers = (file.endpoints || []).map((endpoint): AccountPublic => {
+    const local = isLocalUrl(endpoint.baseUrl);
+    const error = extra.errors[endpoint.id] || null;
+    return {
+      id: endpoint.id,
+      name: endpoint.name,
+      connect: "endpoint",
+      signedIn: !error,
+      accountLabel: endpoint.baseUrl,
+      models: endpoint.models,
+      model: endpoint.model || endpoint.models[0]?.id || null,
+      usage: {
+        remainingPercent: null,
+        summary: error ? "Not reachable" : local ? "Runs here" : "Your key",
+        detail: local
+          ? "A model server on this computer or your network. Nothing leaves your machine unless the server sends it on, and no percent applies."
+          : "A hosted OpenAI-compatible server reached with your own key. Its usage and balance stay on its website.",
+      },
+      waiting: false,
+      error,
+      available: true,
+      endpoint: {
+        kind: endpoint.kind,
+        baseUrl: endpoint.baseUrl,
+        local,
+        vision: Boolean(endpoint.model && endpoint.vision.includes(endpoint.model)),
+        hasKey: Boolean(endpoint.apiKey),
+      },
+    };
+  });
+  return [...built, ...servers];
 }
 
 const DESKTOP_ONLY: UsageView = {
@@ -103,7 +135,7 @@ const DESKTOP_ONLY: UsageView = {
 
 type Extra = Parameters<typeof presentAccounts>[1];
 
-function signed(id: AgentId, file: AccountFile, extra: Extra): boolean {
+function signed(id: BuiltinAgentId, file: AccountFile, extra: Extra): boolean {
   if (id === "claude") return extra.cli.claude.installed && file.claudeReady && extra.cli.claude.signedIn;
   if (id === "codex") return extra.cli.codex.installed && file.codexReady && extra.cli.codex.signedIn;
   if (id === "cursor") return false;
@@ -115,7 +147,7 @@ function signed(id: AgentId, file: AccountFile, extra: Extra): boolean {
   return false;
 }
 
-function secretFor(id: AgentId, file: AccountFile): { model: string | null; models: { id: string; name: string }[] } | null {
+function secretFor(id: BuiltinAgentId, file: AccountFile): { model: string | null; models: { id: string; name: string }[] } | null {
   if (id === "chatgpt") return file.chatgpt || null;
   if (id === "grok") return file.grok || null;
   if (id === "gemini") return file.gemini || null;
@@ -124,7 +156,7 @@ function secretFor(id: AgentId, file: AccountFile): { model: string | null; mode
   return null;
 }
 
-function labelFor(id: AgentId, file: AccountFile, extra: Extra): string | null {
+function labelFor(id: BuiltinAgentId, file: AccountFile, extra: Extra): string | null {
   if ((id === "claude" || id === "codex") && extra.cliAgents) {
     const name = id === "claude" ? "Claude Code" : "Codex";
     if (!extra.cli[id].installed) return `${name} is not installed on this computer`;
@@ -138,7 +170,7 @@ function labelFor(id: AgentId, file: AccountFile, extra: Extra): string | null {
   return null;
 }
 
-function signedUsage(id: AgentId, file: AccountFile): UsageView {
+function signedUsage(id: BuiltinAgentId, file: AccountFile): UsageView {
   if (id === "chatgpt") {
     if (file.chatgpt?.limitReached) {
       return {

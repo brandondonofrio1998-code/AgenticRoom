@@ -36,6 +36,24 @@ const vault = path.join(user, "vault");
 fs.mkdirSync(vault, { recursive: true });
 fs.writeFileSync(path.join(vault, "accounts.json"), JSON.stringify({ hostId: "urn:uuid:test", claudeReady: false, codexReady: false, kimi: { apiKey: "sk-test", model: "kimi-test", models: [{ id: "kimi-test", name: "kimi-test" }] } }));
 
+// A stand-in for Ollama on its usual port, answering like Qwen3 (a think block, then the answer, streamed).
+const http = require("http");
+const fakeOllama = http.createServer((rq, rs) => {
+  let raw = ""; rq.on("data", (c) => (raw += c));
+  rq.on("end", () => {
+    if (rq.url === "/v1/models") { rs.writeHead(200, { "content-type": "application/json" }); return rs.end(JSON.stringify({ data: [{ id: "qwen3:0.6b" }, { id: "nomic-embed-text" }] })); }
+    if (rq.url === "/api/show") { rs.writeHead(200, { "content-type": "application/json" }); return rs.end(JSON.stringify({ capabilities: ["completion"] })); }
+    if (rq.url === "/v1/chat/completions") {
+      rs.writeHead(200, { "content-type": "text/event-stream" });
+      const parts = ["<think>pondering</think>\n\n", "Local ", "Qwen ", "says ", "hello"]; let i = 0;
+      const next = () => { if (i >= parts.length) { rs.write("data: [DONE]\n\n"); return rs.end(); } rs.write("data: " + JSON.stringify({ choices: [{ delta: { content: parts[i++] } }] }) + "\n\n"); setTimeout(next, 700); };
+      return next();
+    }
+    rs.writeHead(404).end("{}");
+  });
+});
+const fakeUp = new Promise((resolve) => fakeOllama.listen(11434, "127.0.0.1", resolve).on("error", () => resolve()));
+
 const results = [];
 let w, app;
 async function step(name, fn) {
@@ -217,6 +235,31 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
     }
     await shot("04b-message-boxes");
     return rows.map((r) => `${r.win} ${r.tw}x${r.th}`).join(", ");
+  });
+
+  await step("local models: scan finds the running server, add it, pick it for an agent, answer streams in", async () => {
+    await fakeUp;
+    await w.getByRole("button", { name: "Scan this computer" }).scrollIntoViewIfNeeded();
+    await w.getByRole("button", { name: "Scan this computer" }).click();
+    await w.getByText(/1 model/).first().waitFor({ timeout: 15000 });
+    await shot("19-scan-found");
+    await w.getByRole("button", { name: "Add Ollama" }).click();
+    await w.getByRole("button", { name: /^Ollama/ }).first().waitFor({ timeout: 15000 });
+    await shot("20-server-added");
+    if (!/local and custom models/i.test(await w.evaluate(() => document.body.innerText))) throw new Error("section missing");
+    await agent().locator("select", { has: w.locator("option", { hasText: "Ollama" }) }).selectOption({ label: "Ollama" });
+    await w.waitForTimeout(500);
+    if (await agent().locator("[aria-label='Attach a photo']").count()) throw new Error("text-only model shows a photo button");
+    await agent().getByPlaceholder(/Message/).fill("say hello");
+    await agent().getByRole("button", { name: "Send" }).click();
+    await w.waitForTimeout(1800);
+    const mid = await agent().innerText();
+    if (!/Stop/.test(mid)) throw new Error("no Stop button while the model writes");
+    await shot("21-local-streaming");
+    await agent().getByText("Local Qwen says hello").waitFor({ timeout: 20000 });
+    if (/pondering|think>/.test(await agent().innerText())) throw new Error("reasoning leaked into the answer");
+    await shot("22-local-answer");
+    return /Local/.test(mid) ? "partial text was visible mid-stream" : "no partial text seen mid-stream";
   });
 
   await step("windows never overlap after setup", async () => { await inStage(); return await noOverlap(); });
@@ -456,5 +499,6 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   try { await app.close(); } catch {}
+  fakeOllama.close();
   process.exit(failed.length ? 1 : 0);
 })().catch((e) => { console.error("HARNESS ERROR", e); process.exit(2); });

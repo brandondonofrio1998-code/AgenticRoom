@@ -127,10 +127,11 @@ function ChatBody({
   const blocked = Boolean(chat.agent && accountHooks && (!account || !account.signedIn));
   const speaker = account?.name || (chat.agent ? chat.agent : "Local worker");
   const onThisComputer = chat.agent === "claude" || chat.agent === "codex";
+  const onServer = Boolean(chat.agent?.startsWith("local:"));
   const unavailable = Boolean(account && account.available === false);
   const needsFolder = onThisComputer && !project;
   // Pictures need an account that can see them: the local worker and Deepseek cannot.
-  const canSeePictures = Boolean(chat.agent) && chat.agent !== "deepseek" && chat.agent !== "cursor";
+  const canSeePictures = Boolean(chat.agent) && chat.agent !== "deepseek" && chat.agent !== "cursor" && (!onServer || Boolean(account?.endpoint?.vision));
   const hasContent = Boolean(draft.trim()) || attach.images.length > 0;
 
   return (
@@ -234,7 +235,7 @@ function ChatBody({
           className="min-h-[3.25rem] max-h-40 min-w-40 flex-1 basis-40 resize-none text-[13px]"
           aria-label={`Message ${chat.title}`}
         />
-        {working && onThisComputer && accountHooks ? (
+        {working && (onThisComputer || onServer) && accountHooks ? (
           <Button type="button" variant="outline" onClick={() => node.chatId && accountHooks.onStop(node.chatId)}>
             Stop
           </Button>
