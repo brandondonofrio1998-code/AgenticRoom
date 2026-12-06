@@ -57,8 +57,8 @@ export function RoomBody({
   const busy = Boolean(speaking);
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="space-y-2.5 border-b bg-muted/20 px-3 py-2.5">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="max-h-[45%] shrink-0 space-y-2.5 overflow-y-auto border-b bg-muted/20 px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="w-14 shrink-0 text-[11px] tracking-wide text-muted-foreground uppercase">Agents</span>
           {members.map((chat) => (
@@ -142,7 +142,7 @@ export function RoomBody({
       </div>
       <PendingPictures attach={attach} />
       <form
-        className="flex flex-wrap gap-2 border-t p-2"
+        className="flex shrink-0 flex-wrap gap-2 border-t p-2"
         onSubmit={(event) => {
           event.preventDefault();
           const text = draft.trim();

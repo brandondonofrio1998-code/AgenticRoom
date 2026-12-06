@@ -197,7 +197,7 @@ function ChatBody({
       </div>
       <PendingPictures attach={attach} />
       <form
-        className="flex flex-wrap gap-2 border-t p-2"
+        className="flex shrink-0 flex-wrap gap-2 border-t p-2"
         onSubmit={(event) => {
           event.preventDefault();
           const prompt = draft.trim();

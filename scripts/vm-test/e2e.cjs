@@ -171,6 +171,34 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
     if (n) throw new Error("Deepseek shows photo button");
   });
 
+  await step("set up a crowded room: two agents, one message, window shrunk to its minimum width", async () => {
+    await w.getByRole("button", { name: "New agent" }).first().click();
+    await w.waitForSelector("section[aria-label='Agent 2']");
+    await w.locator("section[aria-label='Agent 2'] select").selectOption({ label: "Kimi" }).catch(async () => { await w.locator("section[aria-label='Agent 2'] select").selectOption({ index: 7 }); });
+    const conv = w.locator("section[aria-label='Conversation 1']");
+    for (let i = 0; i < 2; i++) {
+      const sel = conv.locator("select[aria-label='Add an agent to this conversation']");
+      const value = await sel.evaluate((e) => [...e.options].find((o) => o.value && !o.disabled)?.value);
+      if (!value) throw new Error("no agent with an account to add");
+      await sel.selectOption(value);
+      await w.waitForTimeout(400);
+    }
+    const box = conv.getByPlaceholder("Say something to the room");
+    await box.fill("hello everyone");
+    await box.press("Enter");
+    await conv.getByRole("button", { name: "Another round" }).waitFor({ timeout: 15000 });
+    const grip = conv.locator("[role=separator]");
+    const bb = await grip.boundingBox();
+    await w.mouse.move(bb.x + bb.width - 4, bb.y + bb.height - 4);
+    await w.mouse.down();
+    await w.mouse.move(bb.x - 800, bb.y, { steps: 10 });
+    await w.mouse.up();
+    await w.waitForTimeout(800);
+    await shot("04a-crowded-room");
+    const r = (await wins()).find((x) => x.title === "Conversation 1");
+    return `Conversation 1 is ${r.w}px wide`;
+  });
+
   await step("message boxes (room + agent) fill the row, stay short, stay inside the window, also when focused", async () => {
     const check = async () => w.evaluate(() => [...document.querySelectorAll("section.desk-window")].flatMap((s) => {
       const t = s.querySelector("form textarea");
@@ -178,7 +206,7 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
       const sr = s.getBoundingClientRect(), tr = t.getBoundingClientRect();
       return [{ win: s.getAttribute("aria-label"), tw: Math.round(tr.width), sw: Math.round(sr.width), th: Math.round(tr.height), over: Math.round(tr.bottom - sr.bottom) }];
     }));
-    const room = w.getByPlaceholder(/Say something to the room|Add an agent first/);
+    const room = w.getByPlaceholder("Say something to the room");
     await room.click();
     const rows = await check();
     if (rows.length < 2) throw new Error("expected room and agent message boxes, found " + rows.length);
