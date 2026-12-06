@@ -171,6 +171,26 @@ async function inStage() { const st = await w.evaluate(() => { const r = documen
     if (n) throw new Error("Deepseek shows photo button");
   });
 
+  await step("message boxes (room + agent) fill the row, stay short, stay inside the window, also when focused", async () => {
+    const check = async () => w.evaluate(() => [...document.querySelectorAll("section.desk-window")].flatMap((s) => {
+      const t = s.querySelector("form textarea");
+      if (!t) return [];
+      const sr = s.getBoundingClientRect(), tr = t.getBoundingClientRect();
+      return [{ win: s.getAttribute("aria-label"), tw: Math.round(tr.width), sw: Math.round(sr.width), th: Math.round(tr.height), over: Math.round(tr.bottom - sr.bottom) }];
+    }));
+    const room = w.getByPlaceholder(/Say something to the room|Add an agent first/);
+    await room.click();
+    const rows = await check();
+    if (rows.length < 2) throw new Error("expected room and agent message boxes, found " + rows.length);
+    for (const r of rows) {
+      if (r.tw < 150 || r.tw < r.sw * 0.4) throw new Error(`${r.win}: box squeezed (${r.tw}px of ${r.sw}px)`);
+      if (r.th > 170) throw new Error(`${r.win}: box too tall (${r.th}px)`);
+      if (r.over > 0) throw new Error(`${r.win}: box overflows window by ${r.over}px`);
+    }
+    await shot("04b-message-boxes");
+    return rows.map((r) => `${r.win} ${r.tw}x${r.th}`).join(", ");
+  });
+
   await step("windows never overlap after setup", async () => { await inStage(); return await noOverlap(); });
 
   await step("Tile menu: every layout, no overlap, stays in stage", async () => {
