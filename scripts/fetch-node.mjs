@@ -26,7 +26,12 @@ const have = (t) => {
   const stamp = path.join(root, t.dir, ".version");
   return fs.existsSync(path.join(root, t.dir, t.out)) && fs.existsSync(stamp) && fs.readFileSync(stamp, "utf8") === NODE_VERSION;
 };
-const todo = targets.filter((t) => !have(t));
+// Which Node builds to fetch: PACK_TARGETS=win-x64,mac-arm64 (set by pack-desktop.mjs), else
+// only the Windows one when run on Windows, else all of them. `--all` always means all.
+const wanted = process.argv.includes("--all")
+  ? null
+  : (process.env.PACK_TARGETS || (process.platform === "win32" ? "win-x64" : "")).split(",").map((s) => s.trim()).filter(Boolean);
+const todo = targets.filter((t) => (!wanted || wanted.length === 0 || wanted.includes(t.dir)) && !have(t));
 if (todo.length === 0) {
   console.log(`Node ${NODE_VERSION} already fetched.`);
   process.exit(0);
@@ -44,8 +49,13 @@ for (const target of todo) {
   fs.writeFileSync(archive, data);
   const zip = target.file.endsWith(".zip");
   // bsdtar (macOS, Windows) reads both formats; GNU tar on Linux needs unzip for zip files.
-  const cmd = zip && process.platform === "linux" ? ["unzip", ["-q", archive, target.inner, "-d", work]] : ["tar", ["-xf", archive, "-C", work, target.inner]];
+  // On Windows use the system's own tar.exe by full path: under MSYS2 / Git Bash the GNU tar that
+  // comes first on PATH reads "C:\\..." as a remote host called "C".
+  const winTar = path.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "tar.exe");
+  const tar = process.platform === "win32" && fs.existsSync(winTar) ? winTar : "tar";
+  const cmd = zip && process.platform === "linux" ? ["unzip", ["-q", archive, target.inner, "-d", work]] : [tar, ["-xf", archive, "-C", work, target.inner]];
   const result = spawnSync(cmd[0], cmd[1], { stdio: "inherit" });
+  if (result.error) throw new Error(`Could not run ${cmd[0]} to unpack ${target.file}: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`Could not unpack ${target.file}.`);
   const dest = path.join(root, target.dir);
   fs.rmSync(dest, { recursive: true, force: true });

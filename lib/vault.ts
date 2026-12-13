@@ -16,9 +16,10 @@ import type {
   RoomDoc,
   Settings,
   SettingsPublic,
+  ColorMode,
   ThemeId,
 } from "@/lib/types";
-import { THEME_IDS } from "@/lib/types";
+import { COLOR_MODES, THEME_IDS } from "@/lib/types";
 import { HOST_VERSION } from "@/lib/version";
 import { checkUpdates } from "@/lib/updates";
 import { cliAgentsEnabled } from "@/lib/agent/cli";
@@ -152,6 +153,7 @@ export function readSettings(): Settings {
     plugins: { ...DEFAULT_PLUGINS, ...raw.plugins },
     updateFeedUrl: raw.updateFeedUrl || "",
     theme: isTheme(raw.theme) ? raw.theme : "phosphor",
+    colorMode: isColorMode(raw.colorMode) ? raw.colorMode : "system",
   };
 }
 
@@ -170,6 +172,7 @@ export function saveSettings(patch: Partial<Settings> & { compatibleKey?: string
     plugins: { ...current.plugins, ...patch.plugins },
     updateFeedUrl: patch.updateFeedUrl ?? current.updateFeedUrl,
     theme: isTheme(patch.theme) ? patch.theme : current.theme,
+    colorMode: isColorMode(patch.colorMode) ? patch.colorMode : current.colorMode,
     compatibleKey: current.compatibleKey,
   };
   if (patch.clearKey === true) next.compatibleKey = "";
@@ -577,6 +580,10 @@ function isSampleNode(node: CanvasNode, removedChats: Set<string>): boolean {
   if (node.notePath && SAMPLE_NOTES.includes(node.notePath)) return true;
   if (node.cardPath && SAMPLE_CARDS.includes(node.cardPath)) return true;
   return false;
+}
+
+function isColorMode(value: unknown): value is ColorMode {
+  return typeof value === "string" && (COLOR_MODES as readonly string[]).includes(value);
 }
 
 function isTheme(value: unknown): value is ThemeId {

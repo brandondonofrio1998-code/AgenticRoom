@@ -49,6 +49,7 @@ import { AddProjectDialog } from "@/components/host/add-project";
 import { RoomBody } from "@/components/host/room";
 import { ConfirmDelete, Desk, WindowTitle, type DeskWindow, type WindowLayout } from "@/components/host/desk";
 import { NodeBody, type AccountHooks } from "@/components/host/nodes";
+import { ModeToggle, useAppearance } from "@/components/host/appearance";
 import { SettingsDialog, UpdateDialog } from "@/components/host/settings-dialog";
 import type { AccountPublic, CanvasNode, HostState, ImageRef, UpdateStatus } from "@/lib/types";
 import { TILE_KINDS, tileRects, type Bounds, type TileKind } from "@/lib/windows";
@@ -179,9 +180,7 @@ export function Workspace() {
     };
   }, [load]);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = state?.settings.theme || "phosphor";
-  }, [state?.settings.theme]);
+  useAppearance(state?.settings.theme || "phosphor", state?.settings.colorMode || "system");
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 767px)");
@@ -985,6 +984,17 @@ export function Workspace() {
             <RefreshCw />
             {state.update.state === "available" ? "Update" : state.version}
           </Button>
+          <ModeToggle
+            mode={state.settings.colorMode}
+            onChange={(colorMode) => {
+              // Show it at once, then save; a failed save puts the old mode back.
+              const before = state.settings.colorMode;
+              setState({ ...state, settings: { ...state.settings, colorMode } });
+              request<HostState>("/api/settings", { method: "POST", body: JSON.stringify({ colorMode, canvasId: state.canvas.id }) }).catch(() =>
+                setState((current) => (current ? { ...current, settings: { ...current.settings, colorMode: before } } : current)),
+              );
+            }}
+          />
           <Button variant="outline" size="icon" aria-label="Settings" onClick={() => setSettingsOpen(true)}>
             <Settings />
           </Button>

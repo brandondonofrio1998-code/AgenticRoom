@@ -2,6 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./themes.css";
+@import "./modes.css";
+@import "./modes-looks.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -352,3 +354,7 @@ a {
     animation: none;
   }
 }
+
+/* Warning text that stays readable on light and dark surfaces. */
+.text-warn { color: oklch(0.5 0.14 65); }
+html[data-mode="dark"] .text-warn { color: oklch(0.82 0.14 85); }

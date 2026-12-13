@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -96,12 +96,33 @@ async function startPackagedServer() {
   exited.catch((error) => desktopLog(`server stopped: ${error.message}`));
 }
 
+// Light, dark or system, and the page's background color. The page reports both whenever they
+// change; they are kept in the user data folder so the next launch opens with the right frame
+// and window color, before any page has painted (no white flash).
+const appearanceFile = () => path.join(app.getPath("userData"), "appearance.json");
+const MODES = ["system", "light", "dark"];
+function readAppearance() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(appearanceFile(), "utf8"));
+    if (MODES.includes(saved.mode) && /^#[0-9a-f]{6}$/i.test(saved.background)) return saved;
+  } catch {
+    // First launch, or a damaged file: use the defaults.
+  }
+  return { mode: "system", background: "#07140f" };
+}
+function applyAppearance({ mode, background }) {
+  nativeTheme.themeSource = mode;
+  for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(background);
+}
+
 function createWindow() {
+  const appearance = readAppearance();
+  nativeTheme.themeSource = appearance.mode;
   const window = new BrowserWindow({
     width: 1280,
     height: 840,
     title: "AgenticRoom",
-    backgroundColor: "#07140f",
+    backgroundColor: appearance.background,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
@@ -117,6 +138,20 @@ function createWindow() {
   window.loadURL(serverUrl);
   return window;
 }
+
+ipcMain.handle("agenticroom:set-appearance", (event, appearance) => {
+  if (!(event.senderFrame?.url || "").startsWith(serverUrl)) return false;
+  const mode = appearance?.mode;
+  const background = appearance?.background;
+  if (!MODES.includes(mode) || typeof background !== "string" || !/^#[0-9a-f]{6}$/i.test(background)) return false;
+  applyAppearance({ mode, background });
+  try {
+    fs.writeFileSync(appearanceFile(), JSON.stringify({ mode, background }));
+  } catch {
+    // Not saving only costs a flash of the default color on the next launch.
+  }
+  return true;
+});
 
 // The page asks for a folder; only a page served by this app's own server may ask.
 ipcMain.handle("agenticroom:choose-folder", async (event) => {

@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld("agenticroom", {
   showInFolder: (fullPath) => ipcRenderer.invoke("agenticroom:show-in-folder", fullPath),
   /** Opens a file in the app the system picks for it. Programs are refused. Resolves to true when it worked. */
   openFile: (fullPath) => ipcRenderer.invoke("agenticroom:open-file", fullPath),
+  /** Tells the shell the color mode (system, light or dark) and the page's background (#rrggbb). */
+  setAppearance: (appearance) => ipcRenderer.invoke("agenticroom:set-appearance", appearance),
   /** Full path of a file or folder the person dropped on the window, or "" when there is none. */
   pathForFile: (file) => {
     try {

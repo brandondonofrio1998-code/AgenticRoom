@@ -54,7 +54,7 @@ function Badge({ item, size = "md" }: { item: Pick<ConnectorPublic, "name" | "hu
 }
 
 function Status({ item }: { item: ConnectorPublic }) {
-  if (item.problem) return <span className="text-[11px] text-amber-400">{item.problem}</span>;
+  if (item.problem) return <span className="text-[11px] text-warn">{item.problem}</span>;
   if (item.connected && item.enabled)
     return (
       <span className="inline-flex items-center gap-1.5 text-[11px] text-primary">

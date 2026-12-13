@@ -18,6 +18,7 @@ const settings: Settings = {
   plugins: { notes: true, terminal: true, web: true, flows: true, cards: true },
   updateFeedUrl: "",
   theme: "phosphor",
+  colorMode: "system",
 };
 
 const msg = (id: string, role: "user" | "assistant", text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({

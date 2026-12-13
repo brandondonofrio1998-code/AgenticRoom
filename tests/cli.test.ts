@@ -136,7 +136,9 @@ test("the Node.js inside the app is searched first and handed to agents", () => 
   fs.writeFileSync(path.join(dir, "node"), "#!/bin/sh\n", { mode: 0o755 });
   const env = { PATH: "/usr/bin", HOST_NODE_DIR: dir };
   assert.equal(searchDirs(env, "linux", "/home/x")[0], dir);
-  assert.equal(childEnv(env).PATH?.split(path.delimiter)[0], dir);
+  // childEnv writes the search path as "Path" on Windows and "PATH" elsewhere.
+  const child = childEnv(env);
+  assert.equal((child.Path ?? child.PATH)?.split(path.delimiter)[0], dir);
   assert.equal(findCommand("node", env, "linux"), path.join(dir, "node"));
   // A folder that does not exist is ignored.
   assert.notEqual(searchDirs({ PATH: "/usr/bin", HOST_NODE_DIR: path.join(dir, "missing") }, "linux", "/home/x")[0], path.join(dir, "missing"));
