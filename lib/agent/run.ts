@@ -25,7 +25,8 @@ import {
 export class NotSignedInError extends Error {}
 export { ChatBusyError };
 
-const stoppers = new Map<string, AbortController>();
+const sharedRuns = globalThis as { __agenticRoomStoppers?: Map<string, AbortController> };
+const stoppers = (sharedRuns.__agenticRoomStoppers ??= new Map<string, AbortController>());
 
 /** Stops a model server's answer that is still being written in a window. Returns whether one was running. */
 export function stopApiAgent(chatId: string): boolean {
@@ -73,7 +74,9 @@ async function runApiAgent(input: Parameters<typeof runAgent>[0]): Promise<{ cha
   }
   const projects = listProjects();
   const wanted = input.projectId === undefined ? chat.projectId : input.projectId;
-  const project = projects.find((item) => item.id === wanted) || projects[0] || null;
+  // No project means no project: never fall back to another one, whose files would reach the model or be written to.
+  const project = wanted ? projects.find((item) => item.id === wanted) || null : null;
+  if (wanted && !project) throw new Error("This window's project was removed. Pick a project for it, or clear its project, then try again.");
   const folder = project ? projectRoot(project) : null;
   const htmlRelativePath = folder ? "site/index.html" : null;
   let html: string | null = null;

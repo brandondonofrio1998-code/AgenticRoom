@@ -6,9 +6,10 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const canvas = new URL(request.url).searchParams.get("canvas") || undefined;
+    const params = new URL(request.url).searchParams;
+    const canvas = params.get("canvas") || undefined;
     settleOrphans(listChats());
-    return Response.json(await readState(canvas));
+    return Response.json(await readState(canvas, { poll: params.get("poll") === "1" }));
   } catch (error) {
     return jsonError(error);
   }

@@ -25,8 +25,16 @@ export function commandArgs(command: string, platform: NodeJS.Platform = process
 
 type Env = Record<string, string | undefined>;
 
+const CLI_KEEP_MS = 30_000;
+let cliMemo: { key: string; at: number; value: { claude: boolean; codex: boolean } } | null = null;
+
+/** Which agent tools are installed. Searching every folder on PATH is slow, so the answer is kept for a while. */
 export function cliStatus(): { claude: boolean; codex: boolean } {
-  return { claude: commandExists("claude"), codex: commandExists("codex") };
+  const key = [process.env.PATH, process.env.Path, process.env.CLAUDE_PATH, process.env.CODEX_PATH, process.env.HOST_SEARCH_PATH_ONLY, process.env.HOST_NODE_DIR].join("\0");
+  if (cliMemo && cliMemo.key === key && Date.now() - cliMemo.at < CLI_KEEP_MS) return cliMemo.value;
+  const value = { claude: commandExists("claude"), codex: commandExists("codex") };
+  cliMemo = { key, at: Date.now(), value };
+  return value;
 }
 
 export function commandExists(name: string): boolean {

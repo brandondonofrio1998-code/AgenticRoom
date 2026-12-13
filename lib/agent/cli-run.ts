@@ -4,6 +4,7 @@ import { CLI_NAMES, cliAgentsEnabled, startCli, validSession, type CliAgent, typ
 import type { ChatDoc, ChatMessage, Step } from "@/lib/types";
 import { listProjects, projectRoot, readChat, writeChat } from "@/lib/vault";
 import { prepareMcp, type McpSetup } from "@/lib/connectors/mcp";
+import { isChatBusy } from "@/lib/agent/lock";
 import fs from "fs";
 import { copyIntoProject, toRefs, type LoadedImage } from "@/lib/attachments";
 
@@ -39,7 +40,7 @@ export function stopCliAgent(chatId: string): boolean {
  */
 export function settleOrphans(chats: ChatDoc[]): void {
   for (const chat of chats) {
-    if (chat.status !== "working" || running.has(chat.id)) continue;
+    if (chat.status !== "working" || running.has(chat.id) || isChatBusy(chat.id)) continue;
     const messages = chat.messages.map((message) =>
       message.live
         ? {
