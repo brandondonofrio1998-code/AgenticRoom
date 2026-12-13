@@ -11,6 +11,8 @@ const bundles = [
   "dist/win-unpacked/resources/standalone",
   "dist/mac-arm64/AgenticRoom.app/Contents/Resources/standalone",
   "dist/mac/AgenticRoom.app/Contents/Resources/standalone",
+  "dist/linux-unpacked/resources/standalone",
+  "dist/linux-arm64-unpacked/resources/standalone",
   ...process.argv.slice(2),
 ].filter((dir) => fs.existsSync(dir));
 

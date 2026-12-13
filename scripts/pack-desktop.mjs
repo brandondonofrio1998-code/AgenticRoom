@@ -20,5 +20,8 @@ if (process.platform === "darwin") {
   const dmg = spawnSync("node", ["scripts/make-dmg.mjs"], { stdio: "inherit", env });
   if (dmg.status !== 0) process.exit(dmg.status ?? 1);
 }
+// Linux: AppImage, deb, rpm, pacman and tar.gz for x64 and arm64 (targets are listed in package.json).
+// deb, rpm and pacman are made by fpm, which electron-builder downloads; rpm also needs rpmbuild.
+run(["--linux", "--x64", "--arm64"]);
 const smoke = spawnSync("node", ["scripts/smoke-server.mjs"], { stdio: "inherit", env });
 if (smoke.status !== 0) process.exit(smoke.status ?? 1);

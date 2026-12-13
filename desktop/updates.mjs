@@ -9,7 +9,7 @@ import { freeName, newer, pickDmg } from "./update-check.mjs";
 const REPO = "brandondonofrio1998-code/AgenticRoom";
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 
-function startWindowsUpdates(getWindow, log) {
+function startSelfUpdates(getWindow, log) {
   const { autoUpdater } = updater;
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -119,6 +119,37 @@ function startMacUpdates(getWindow, log) {
   setInterval(check, SIX_HOURS);
 }
 
+function startLinuxNotice(getWindow, log) {
+  let offered = "";
+  const check = async () => {
+    try {
+      const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "AgenticRoom" },
+      });
+      if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+      const release = await response.json();
+      const latest = String(release.tag_name || "").replace(/^v/, "");
+      if (!latest || latest === offered || !newer(latest, app.getVersion())) return;
+      offered = latest;
+      const { response: choice } = await dialog.showMessageBox(getWindow(), {
+        type: "info",
+        buttons: ["Open download page", "Later"],
+        defaultId: 0,
+        cancelId: 1,
+        title: "Update AgenticRoom",
+        message: `AgenticRoom ${latest} is available.`,
+        detail: "Download the package for your system (deb, rpm, pacman, AppImage or tar.gz) and install it over this one. Your files stay where they are.",
+      });
+      if (choice === 0) await shell.openExternal(release.html_url);
+      else offered = "";
+    } catch (error) {
+      log(`update check failed: ${error.message}`);
+    }
+  };
+  check();
+  setInterval(check, SIX_HOURS);
+}
+
 // A copy that cannot start still checks for a newer release, so a broken version can repair itself.
 export async function installFixedVersion(log) {
   if (!app.isPackaged || process.platform !== "win32") return false;
@@ -143,6 +174,10 @@ export async function installFixedVersion(log) {
 
 export function startUpdates(getWindow, log) {
   if (!app.isPackaged) return;
-  if (process.platform === "win32") startWindowsUpdates(getWindow, log);
+  if (process.platform === "win32") startSelfUpdates(getWindow, log);
+  // An AppImage can replace itself. A deb, rpm, pacman or tar.gz install belongs to the system or to
+  // the person, so those only get told about the new release and where to download it.
+  else if (process.platform === "linux" && process.env.APPIMAGE) startSelfUpdates(getWindow, log);
+  else if (process.platform === "linux") startLinuxNotice(getWindow, log);
   else if (process.platform === "darwin") startMacUpdates(getWindow, log);
 }
