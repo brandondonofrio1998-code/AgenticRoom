@@ -97,6 +97,15 @@ jobs:
         # Wine 9.0 aborts at start-up when TMPDIR is set.
         run: env -u TMPDIR npm run pack:desktop
 
+      - name: Keep the Arch/CachyOS package on its own (small download)
+        if: steps.version.outputs.needed == 'true' && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-linux-x64-pacman
+          retention-days: 14
+          if-no-files-found: error
+          path: dist/AgenticRoom-*-linux-x64.pacman
+
       - name: Keep the installers for testing
         if: steps.version.outputs.needed == 'true' && github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
