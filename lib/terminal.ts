@@ -72,6 +72,25 @@ export function searchDirs(
     }
   } else {
     extra.push("/opt/homebrew/bin", "/usr/local/bin");
+    if (platform === "linux") {
+      // A launcher entry gives the app a short PATH. These cover distro packages, Homebrew on Linux,
+      // Snap, and the version managers Linux developers commonly use.
+      extra.push(
+        "/usr/bin",
+        "/bin",
+        "/snap/bin",
+        "/home/linuxbrew/.linuxbrew/bin",
+        path.join(home, ".cargo", "bin"),
+        path.join(home, ".local", "share", "pnpm"),
+        path.join(home, ".local", "share", "mise", "shims"),
+        path.join(home, ".asdf", "shims"),
+        path.join(home, ".local", "share", "fnm", "aliases", "default", "bin"),
+        path.join(home, ".local", "share", "nvm", "current", "bin"),
+      );
+      for (const dir of [env.PNPM_HOME, env.npm_config_prefix, env.NPM_CONFIG_PREFIX, env.NVM_BIN]) {
+        if (dir) extra.push(dir.endsWith("bin") || dir === env.PNPM_HOME ? dir : path.join(dir, "bin"));
+      }
+    }
     try {
       const versions = path.join(home, ".nvm", "versions", "node");
       for (const version of fs.readdirSync(versions)) extra.push(path.join(versions, version, "bin"));

@@ -10,6 +10,8 @@ export const NODE_VERSION = "22.23.5";
 const targets = [
   { dir: "mac-arm64", file: `node-v${NODE_VERSION}-darwin-arm64.tar.gz`, inner: `node-v${NODE_VERSION}-darwin-arm64/bin/node`, out: "node" },
   { dir: "mac-x64", file: `node-v${NODE_VERSION}-darwin-x64.tar.gz`, inner: `node-v${NODE_VERSION}-darwin-x64/bin/node`, out: "node" },
+  { dir: "linux-x64", file: `node-v${NODE_VERSION}-linux-x64.tar.xz`, inner: `node-v${NODE_VERSION}-linux-x64/bin/node`, out: "node" },
+  { dir: "linux-arm64", file: `node-v${NODE_VERSION}-linux-arm64.tar.xz`, inner: `node-v${NODE_VERSION}-linux-arm64/bin/node`, out: "node" },
   { dir: "win-x64", file: `node-v${NODE_VERSION}-win-x64.zip`, inner: `node-v${NODE_VERSION}-win-x64/node.exe`, out: "node.exe" },
 ];
 

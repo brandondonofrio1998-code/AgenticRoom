@@ -68,26 +68,27 @@ npm run dev
 npm run desktop
 ```
 
-Installable files are a Windows setup program and Mac disk images:
+Installable files are a Windows setup program, Mac disk images, and Linux packages:
 
 ```bash
 npm run pack:desktop
 ```
 
-That writes `dist/AgenticRoom-Setup-<version>.exe` with `latest.yml`, plus `dist/AgenticRoom-<version>-mac-apple-silicon.dmg` and `dist/AgenticRoom-<version>-mac-intel.dmg`. They are unsigned. On Windows, the system may ask you to confirm the publisher. On a Mac, open the disk image and drag AgenticRoom into Applications. The first launch is blocked because Apple has not notarized it: choose Done, then open System Settings → Privacy & Security, scroll to Security, and click Open Anyway next to AgenticRoom. The app keeps its vault in the AgenticRoom application-data folder on that computer and starts its own local server. No separate terminal is required.
+That writes `dist/AgenticRoom-Setup-<version>.exe` with `latest.yml`, plus `dist/AgenticRoom-<version>-mac-apple-silicon.dmg` and `dist/AgenticRoom-<version>-mac-intel.dmg`. Linux builds are `AgenticRoom-<version>-linux-<cpu>.<ext>` for x64 and arm64 in five formats: `.AppImage` (any distro), `.deb` (Debian, Ubuntu, Mint, Pop!_OS), `.rpm` (Fedora, openSUSE, RHEL), `.pacman` (Arch, CachyOS, Manjaro, EndeavourOS: `sudo pacman -U <file>`) and `.tar.gz` (unpack anywhere and run `agenticroom`). They need glibc 2.31 or newer (Ubuntu 20.04, Debian 11, Fedora 32 and later, current Arch) and a kernel with the usual desktop features; Wayland and X11 both work. If the system blocks Chromium's sandbox (some Ubuntu 24.04 setups, containers, hardened kernels), the AppImage and tar.gz start without it automatically; set `AGENTICROOM_SANDBOX=1` to insist on it or `AGENTICROOM_NO_SANDBOX=1` to force it off. They are unsigned. On Windows, the system may ask you to confirm the publisher. On a Mac, open the disk image and drag AgenticRoom into Applications. The first launch is blocked because Apple has not notarized it: choose Done, then open System Settings → Privacy & Security, scroll to Security, and click Open Anyway next to AgenticRoom. The app keeps its vault in the AgenticRoom application-data folder on that computer and starts its own local server. No separate terminal is required.
 
 ### Updates
 
 The installed app checks [GitHub Releases](https://github.com/brandondonofrio1998-code/AgenticRoom/releases) when it opens and every six hours.
 
 - **Windows** downloads the new version in the background, then asks to restart. If you choose Later, it installs when you quit.
+- **Linux AppImage** updates itself like Windows. The deb, rpm, pacman and tar.gz installs tell you a new release exists and open its download page, because the system or you own those files.
 - **Mac** asks whether to download the new disk image for that Mac. Drag the new copy into Applications to replace the old one. macOS lets an app replace itself only when it is signed with an Apple Developer ID, and these builds are not.
 
 Your vault is not touched by an update.
 
 To publish a release, raise `version` in `package.json` and `lib/version.ts`, add `release-notes/<version>.md`, and merge to main. The Release workflow in GitHub Actions builds the installers, tests them, and publishes the release; installed copies pick it up on their next check. To publish by hand instead, run `npm run pack:desktop`, then `GH_TOKEN=<token with release access> npm run release release-notes/<version>.md`.
 
-On Linux, the Windows installer step needs Wine, including 32-bit Wine, because the setup program is a 32-bit NSIS executable. The disk images need `mkfs.hfsplus` from hfsprogs, plus the `hfsplus` and `dmg` tools from [libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus), with `HFSPLUS` and `DMG` set to those two binaries, and `rcodesign` from [apple-codesign](https://github.com/indygreg/apple-platform-rs/releases) (or `RCODESIGN`) for the ad-hoc signature. On a Mac, `npm run pack:desktop` builds the disk images directly.
+On Linux, the Linux packages need `rpm` (for `rpmbuild`) and `libarchive-tools` (for the pacman package) installed, and the first run downloads electron-builder's fpm. The Windows installer step needs Wine, including 32-bit Wine, because the setup program is a 32-bit NSIS executable. The disk images need `mkfs.hfsplus` from hfsprogs, plus the `hfsplus` and `dmg` tools from [libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus), with `HFSPLUS` and `DMG` set to those two binaries, and `rcodesign` from [apple-codesign](https://github.com/indygreg/apple-platform-rs/releases) (or `RCODESIGN`) for the ad-hoc signature. On a Mac, `npm run pack:desktop` builds the disk images directly.
 
 ## Not in this version
 
