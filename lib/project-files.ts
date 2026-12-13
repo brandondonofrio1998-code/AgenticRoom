@@ -90,15 +90,33 @@ export async function importFiles(project: ProjectDoc, dir: string, files: File[
   if (files.reduce((sum, file) => sum + file.size, 0) > MAX_IMPORT_BYTES) throw new Error("That is more than 100 MB. Add the folder as a project instead.");
   const folder = dir ? projectTarget(project, cleanRelative(dir)) : projectTarget(project, "");
   fs.mkdirSync(folder, { recursive: true });
-  const added: string[] = [];
+  // Check every name first, so one bad file cannot leave the others behind.
+  const planned: { file: File; target: string }[] = [];
+  const taken = new Set<string>();
   for (const file of files) {
     const leaf = cleanRelative(path.basename(file.name.replace(/\\/g, "/")));
-    const name = freeName(folder, reserved(project, leaf) ? "project (2).json" : leaf);
-    const target = path.join(folder, name);
-    fs.writeFileSync(target, Buffer.from(await file.arrayBuffer()), { flag: "wx" });
-    added.push(path.relative(projectTarget(project, ""), target).replace(/\\/g, "/"));
+    let name = freeName(folder, reserved(project, leaf) ? "project (2).json" : leaf);
+    // Two files with the same name in one batch must not pick the same free name.
+    for (let n = 2; taken.has(name) && n < 1000; n += 1) {
+      const ext = path.extname(leaf);
+      name = freeName(folder, `${leaf.slice(0, leaf.length - ext.length)} (${n})${ext}`);
+    }
+    taken.add(name);
+    planned.push({ file, target: path.join(folder, name) });
   }
-  return added;
+  const written: string[] = [];
+  try {
+    for (const { file, target } of planned) {
+      fs.writeFileSync(target, Buffer.from(await file.arrayBuffer()), { flag: "wx" });
+      written.push(target);
+    }
+  } catch (error) {
+    // Undo what this batch wrote, so a failed import leaves nothing behind.
+    for (const target of written) fs.rmSync(target, { force: true });
+    throw error;
+  }
+  const root = projectTarget(project, "");
+  return planned.map(({ target }) => path.relative(root, target).replace(/\\/g, "/"));
 }
 
 export type FilePreview =

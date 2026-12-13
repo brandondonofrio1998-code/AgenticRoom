@@ -6,7 +6,7 @@ import { CliAgentError, isRunning } from "@/lib/agent/cli-run";
 import { isCliAgent } from "@/lib/agent/cli";
 import { jsonError } from "@/lib/http";
 import { sameOrigin } from "@/lib/origin";
-import { MESSAGE_CHARS, roomPrompt, shownTurn, type Speaker } from "@/lib/rooms";
+import { answeredLatest, clipMessage, remembersRoom, roomPrompt, shownTurn, type Speaker } from "@/lib/rooms";
 import type { ChatDoc, RoomDoc } from "@/lib/types";
 import { listChats, listProjects, listRooms, projectRoot, readChat, readRoom, readSettings, readState, removeRoom, writeRoom } from "@/lib/vault";
 
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
       return done();
     }
     if (body.action === "say") {
-      const text = String(body.text || "").trim().slice(0, MESSAGE_CHARS);
+      const text = clipMessage(String(body.text || ""));
       const images = loadImages(body.images);
       if (!text && images.length === 0) throw new Error("Write a message first.");
       room.messages.push({
@@ -69,8 +69,22 @@ export async function POST(request: Request) {
       writeRoom(room);
       return done();
     }
+    if (body.action === "approve") {
+      const message = room.messages.find((item) => item.id === String(body.messageId || ""));
+      const pending = message?.approvals?.filter((item) => item.status === "pending") || [];
+      if (!message || message.role !== "agent" || !message.chatId || pending.length === 0) throw new Error("There is nothing waiting for approval there.");
+      const allow = body.decision === "approve";
+      // The rules come from what the agent was actually refused, never from the request.
+      for (const item of pending) item.status = allow ? "approved" : "denied";
+      writeRoom(room);
+      if (allow) {
+        const note = `The person approved ${pending.length === 1 ? "this request" : "these requests"} that you were refused: ${pending.map((item) => `${item.label} ${item.detail}`).join("; ")}. They are allowed now. Carry on with what you were doing, and answer briefly.`;
+        await takeTurn(room, message.chatId, canvasId, true, { allow: pending.map((item) => item.rule), note });
+      }
+      return done();
+    }
     if (body.action === "turn") {
-      await takeTurn(room, String(body.chatId || ""), canvasId);
+      await takeTurn(room, String(body.chatId || ""), canvasId, body.again === true);
       return done();
     }
     throw new Error("Unknown conversation action.");
@@ -108,27 +122,34 @@ function validMembers(input: unknown): string[] {
   return out;
 }
 
-async function takeTurn(room: RoomDoc, chatId: string, canvasId: string): Promise<void> {
+async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: boolean, approved?: { allow: string[]; note: string }): Promise<void> {
   if (!room.members.includes(chatId)) throw new Error("That agent is not in this conversation.");
   const chat = readChat(chatId);
   if (!chat.agent) throw new Error(`Choose an account for ${chat.title} first.`);
   if (isRunning(chat.id)) throw new CliAgentError(`${chat.title} is still working.`, "busy");
   const latest = [...room.messages].reverse().find((message) => message.role === "user");
   if (!latest) throw new Error("Say something first.");
+  // A second click on the same turn must not buy a second answer. "Another round" asks for one on purpose.
+  if (!again && answeredLatest(room.messages, chat.id)) return;
+  const startedAt = Date.now();
   const chats = listChats();
   const speaker = (item: ChatDoc): Speaker => ({ chatId: item.id, title: item.title, account: accountName(item.agent!) });
   const project = listProjects().find((item) => item.id === (room.projectId || chat.projectId)) || null;
   // The agent works in the room's project, so a window with no project of its own still has a folder.
   // It is for this turn only: the window's own project stays as it was, so direct chats later use that one.
-  const prompt = roomPrompt({
+  const basePrompt = roomPrompt({
     room,
     me: speaker(chat),
     others: room.members.filter((id) => id !== chat.id).flatMap((id) => chats.find((item) => item.id === id) || []).filter((item) => item.agent).map(speaker),
     project: project ? { name: project.name, folder: isCliAgent(chat.agent) ? projectRoot(project) : null } : null,
     canWork: isCliAgent(chat.agent),
     // Claude Code and Codex resume the window's own session, so this is the same agent, with its memory.
-    remembers: isCliAgent(chat.agent) && Boolean(chat.session && chat.session.agent === chat.agent),
+    // It must be the very session that spoke here last: a reset or replaced session has forgotten the room.
+    remembers: isCliAgent(chat.agent) && remembersRoom(room.messages, chat.id, chat.session, chat.agent),
+    agent: chat.agent,
+    worktree: readSettings().worktrees,
   });
+  const prompt = approved ? `${approved.note}\n\n${basePrompt}` : basePrompt;
   if (!isCliAgent(chat.agent) && !isConnected(chat.agent)) {
     throw new NotSignedInError(`${accountName(chat.agent)} is not signed in. Sign in from the agent's window.`);
   }
@@ -139,19 +160,32 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string): Promis
   } catch {
     images = [];
   }
-  await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, images, shown: shownTurn(room, latest.text), settings: readSettings() });
+  await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, images, allow: approved?.allow, shown: approved ? `In “${room.title}”: you approved a request` : shownTurn(room, latest.text), settings: readSettings() });
   const after = readChat(chat.id);
-  const reply = [...after.messages].reverse().find((message) => message.role === "assistant");
-  const fresh = readRoom(room.id);
+  // Only an answer written during this turn counts; otherwise a failed run would repost the previous one.
+  const reply = [...after.messages].reverse().find((message) => message.role === "assistant" && Date.parse(message.at) >= startedAt - 1000);
+  let fresh: RoomDoc;
+  try {
+    fresh = readRoom(room.id);
+  } catch {
+    // The conversation was deleted while the agent was working. The answer is still in the agent's window.
+    return;
+  }
   fresh.messages.push({
     id: `m-${randomUUID().slice(0, 8)}`,
     role: "agent",
-    text: (reply?.text || "").trim().slice(0, MESSAGE_CHARS) || "(no answer)",
+    text: clipMessage(reply?.text || "") || "(no answer)",
     at: new Date().toISOString(),
     chatId: chat.id,
     title: after.title,
     by: reply?.by || accountName(chat.agent),
     steps: reply?.steps,
+    ...(reply?.approvals?.length ? { approvals: reply.approvals } : {}),
+    ...(isCliAgent(chat.agent) && after.session?.agent === chat.agent ? { session: after.session.id } : {}),
   });
-  writeRoom(fresh);
+  try {
+    writeRoom(fresh);
+  } catch {
+    // Deleted between the read and the write; nothing to keep.
+  }
 }

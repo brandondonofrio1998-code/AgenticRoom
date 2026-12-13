@@ -407,7 +407,7 @@ export function Workspace() {
   }
 
   /** Each member answers in turn. Stop ends the round after the agent that is speaking. */
-  async function runRound(roomId: string, only?: string[]) {
+  async function runRound(roomId: string, only?: string[], again = false) {
     const room = state?.rooms.find((item) => item.id === roomId);
     if (!room) return;
     roomStop.current[roomId] = false;
@@ -423,7 +423,7 @@ export function Workspace() {
             if (roomStop.current[roomId]) break;
             try {
               roomRunning.current[roomId] = true;
-              await roomCall({ action: "turn", roomId, chatId });
+              await roomCall({ action: "turn", roomId, chatId, ...(again ? { again: true } : {}) });
               break;
             } catch (err) {
               const busy = err instanceof RequestError && err.code === "busy";
@@ -465,6 +465,29 @@ export function Workspace() {
       return Boolean(title && lower.includes(`@${title}`));
     });
     await runRound(roomId, named.length ? named : undefined);
+  }
+
+  /** Approving lets the agent carry on, so it runs as a turn; denying only records the answer. */
+  async function decideApproval(roomId: string, messageId: string, approve: boolean) {
+    const chatId = state?.rooms.find((item) => item.id === roomId)?.messages.find((item) => item.id === messageId)?.chatId ?? null;
+    roomStop.current[roomId] = false;
+    setBanner(null);
+    if (approve) setSpeaking((current) => ({ ...current, [roomId]: { chatId } }));
+    try {
+      roomRunning.current[roomId] = approve;
+      await roomCall({ action: "approve", roomId, messageId, decision: approve ? "approve" : "deny" });
+      setPreviewNonce((value) => value + 1);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not answer that request.");
+    } finally {
+      roomRunning.current[roomId] = false;
+      setSpeaking((current) => {
+        const next = { ...current };
+        delete next[roomId];
+        return next;
+      });
+      await load(state?.canvas.id).catch(() => undefined);
+    }
   }
 
   async function stopRoom(roomId: string) {
@@ -669,10 +692,11 @@ export function Workspace() {
           accounts,
           speaking,
           onSay: (roomId, text, images) => void sayInRoom(roomId, text, images),
-          onRound: (roomId) => void runRound(roomId),
+          onRound: (roomId) => void runRound(roomId, undefined, true),
           onMembers: (roomId, members) => void setRoomMembers(roomId, members),
           onProject: (roomId, projectId) => void setRoomProject(roomId, projectId),
           onStop: (roomId) => void stopRoom(roomId),
+          onApprove: (roomId, messageId, approve) => void decideApproval(roomId, messageId, approve),
           onOpenAgent: (chatId) => reveal({ id: `chat:${chatId}`, kind: "chat", chatId }),
         }}
       />
@@ -1276,6 +1300,7 @@ function PaneBody({
     onMembers: (roomId: string, members: string[]) => void;
     onProject: (roomId: string, projectId: string | null) => void;
     onStop: (roomId: string) => void;
+    onApprove: (roomId: string, messageId: string, approve: boolean) => void;
     onOpenAgent: (chatId: string) => void;
   };
 }) {
@@ -1291,6 +1316,7 @@ function PaneBody({
         onMembers={roomHooks.onMembers}
         onProject={roomHooks.onProject}
         onStop={roomHooks.onStop}
+        onApprove={roomHooks.onApprove}
         onOpenAgent={roomHooks.onOpenAgent}
       />
     );

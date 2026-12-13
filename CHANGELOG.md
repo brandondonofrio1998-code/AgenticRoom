@@ -6,6 +6,20 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 
 ### Added
 - `Release notes` workflow: sets a published release's description from `release-notes/<version>.md` when that file changes on `main`, or on demand from the Actions tab.
+- Settings: "Give each Claude Code and Codex window its own git worktree". In a project that is a git repository, each window works on its own branch (`agenticroom/<name>-<id>`) in a folder next to the repository, so agents no longer edit the same files. Off by default; falls back to the project folder, with a note, when git is not available. A window's session only resumes in the folder it started in.
+- Approvals in the room: when Claude Code is refused a tool call (a shell command, a file outside the project, a web site), the room shows each request with Approve and Deny. Approve lets that exact command, path or site through and asks the agent to carry on; Deny just records it, and the other agents read the answer in the transcript. Codex runs sandboxed with approvals off, so it cannot ask.
+- Room agents are told which permission mode they run in (Claude Code: acceptEdits, Codex: workspace-write with approvals off), so they stop asking for approvals nobody can give.
+
+### Changed
+- Conversation messages are kept up to 60,000 characters (was 6,000), and a longer one ends with a visible "cut here" note instead of being clipped silently.
+- The transcript note now says how many earlier messages were left out.
+
+### Fixed
+- A turn that produces no new answer no longer reposts the agent's previous answer; only a reply written during that turn is accepted.
+- Clicking a turn twice no longer gets a second answer from an agent that already answered the newest message ("Another round" still asks everyone again).
+- After a Claude Code or Codex session is reset or replaced, the agent gets the whole conversation again instead of only what came after its last reply.
+- Deleting a conversation while an agent is answering no longer fails the request; the reply stays in the agent's own window.
+- A batch import that fails part-way removes the files it already wrote, and two files with the same name in one batch no longer collide.
 
 ## [0.5.0] - 2026-12-13
 

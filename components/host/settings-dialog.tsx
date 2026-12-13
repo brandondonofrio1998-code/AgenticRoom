@@ -54,6 +54,7 @@ export function SettingsDialog({
     updateFeedUrl: string;
     theme: ThemeId;
     colorMode: ColorMode;
+    worktrees: boolean;
   }) => Promise<void>;
   onReset: () => Promise<void>;
 }) {
@@ -67,6 +68,7 @@ export function SettingsDialog({
   const themeRef = useRef<ThemeId>(state.settings.theme);
   const [colorMode, setColorMode] = useState<ColorMode>(state.settings.colorMode);
   const modeRef = useRef<ColorMode>(state.settings.colorMode);
+  const [worktrees, setWorktrees] = useState(state.settings.worktrees);
   const [confirmReset, setConfirmReset] = useState(false);
   const saved = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -86,6 +88,7 @@ export function SettingsDialog({
         updateFeedUrl: state.settings.updateFeedUrl,
         theme: themeRef.current,
         colorMode: modeRef.current,
+        worktrees,
       });
       saved.current = true;
       onOpenChange(false);
@@ -246,6 +249,15 @@ export function SettingsDialog({
               </label>
             ))}
           </fieldset>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1" checked={worktrees} onChange={(event) => setWorktrees(event.target.checked)} />
+            <span>
+              Give each Claude Code and Codex window its own git worktree
+              <span className="block text-[12px] leading-5 text-muted-foreground">
+                In a project that is a git repository, each window works on its own branch in a separate folder next to the repository, so agents never edit the same files. Merge their branches yourself.
+              </span>
+            </span>
+          </label>
           <div className="space-y-1.5">
             <p className="text-[12px] leading-5 break-all text-muted-foreground">
               Everything AgenticRoom keeps (notes, conversations, projects made inside it) lives in one data folder, called the vault: {state.vaultPath}

@@ -155,6 +155,7 @@ export function readSettings(): Settings {
     updateFeedUrl: raw.updateFeedUrl || "",
     theme: isTheme(raw.theme) ? raw.theme : "phosphor",
     colorMode: isColorMode(raw.colorMode) ? raw.colorMode : "system",
+    worktrees: raw.worktrees === true,
   };
 }
 
@@ -174,6 +175,7 @@ export function saveSettings(patch: Partial<Settings> & { compatibleKey?: string
     updateFeedUrl: patch.updateFeedUrl ?? current.updateFeedUrl,
     theme: isTheme(patch.theme) ? patch.theme : current.theme,
     colorMode: isColorMode(patch.colorMode) ? patch.colorMode : current.colorMode,
+    worktrees: typeof patch.worktrees === "boolean" ? patch.worktrees : current.worktrees,
     compatibleKey: current.compatibleKey,
   };
   if (patch.clearKey === true) next.compatibleKey = "";

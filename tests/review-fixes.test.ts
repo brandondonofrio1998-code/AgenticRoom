@@ -19,6 +19,7 @@ const settings: Settings = {
   updateFeedUrl: "",
   theme: "phosphor",
   colorMode: "system",
+  worktrees: false,
 };
 
 const msg = (id: string, role: "user" | "assistant", text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({

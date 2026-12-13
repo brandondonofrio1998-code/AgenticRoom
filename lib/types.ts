@@ -1,5 +1,8 @@
 export type Step = { label: string; detail: string };
 
+/** Something Claude Code was refused because it needs the person's approval. `rule` is what approving allows. */
+export type Approval = { id: string; label: string; detail: string; rule: string; status: "pending" | "approved" | "denied" };
+
 /** A picture attached to a message. The file lives in the vault's attachments folder. */
 export type ImageRef = { id: string; name: string; mime: string };
 
@@ -15,6 +18,8 @@ export type ChatMessage = {
   images?: ImageRef[];
   /** True while a Claude Code or Codex run is still streaming into this message. */
   live?: boolean;
+  /** Requests this run was refused, waiting to be shown to the person. */
+  approvals?: Approval[];
 };
 
 export type BuiltinAgentId = "claude" | "codex" | "chatgpt" | "grok" | "cursor" | "deepseek" | "gemini" | "kimi";
@@ -33,6 +38,8 @@ export type ChatDoc = {
   partner?: string;
   /** The Claude Code or Codex conversation behind this window, so a follow-up continues it. */
   session?: { agent: AgentId; id: string };
+  /** The folder Claude Code or Codex last ran in. A session only resumes in the same folder. */
+  workdir?: string;
   /** Set only on what the server sends: how many earlier messages were left out of `messages`. */
   hidden?: number;
 };
@@ -51,6 +58,10 @@ export type RoomMessage = {
   title?: string;
   by?: string;
   steps?: Step[];
+  /** The tool session the agent answered from, so a later turn can tell whether it still remembers the room. */
+  session?: string;
+  /** What the agent was refused, for the person to approve or deny in the room. */
+  approvals?: Approval[];
 };
 
 /** A conversation: a room where agent windows meet and talk. It is not an agent and has no account. */
@@ -171,6 +182,8 @@ export type Settings = {
   updateFeedUrl: string;
   theme: ThemeId;
   colorMode: ColorMode;
+  /** Give each Claude Code or Codex window its own git worktree and branch in a project that is a git repository. */
+  worktrees: boolean;
 };
 
 export type SettingsPublic = Omit<Settings, "compatibleKey"> & { hasKey: boolean };

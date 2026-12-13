@@ -98,4 +98,4 @@ On Linux, the Linux packages need `rpm` (for `rpmbuild`) and `libarchive-tools` 
 
 ## Not in this version
 
-Voice typing, a phone remote, an element picker, and per-agent git worktrees are not built yet. The built-in parts are switches in Settings. The parts above are the ones that run.
+Voice typing, a phone remote, and an element picker are not built yet. Per-agent git worktrees are a switch in Settings. The built-in parts are switches in Settings. The parts above are the ones that run.
