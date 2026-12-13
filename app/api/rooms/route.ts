@@ -69,6 +69,20 @@ export async function POST(request: Request) {
       writeRoom(room);
       return done();
     }
+    if (body.action === "approve") {
+      const message = room.messages.find((item) => item.id === String(body.messageId || ""));
+      const pending = message?.approvals?.filter((item) => item.status === "pending") || [];
+      if (!message || message.role !== "agent" || !message.chatId || pending.length === 0) throw new Error("There is nothing waiting for approval there.");
+      const allow = body.decision === "approve";
+      // The rules come from what the agent was actually refused, never from the request.
+      for (const item of pending) item.status = allow ? "approved" : "denied";
+      writeRoom(room);
+      if (allow) {
+        const note = `The person approved ${pending.length === 1 ? "this request" : "these requests"} that you were refused: ${pending.map((item) => `${item.label} ${item.detail}`).join("; ")}. They are allowed now. Carry on with what you were doing, and answer briefly.`;
+        await takeTurn(room, message.chatId, canvasId, true, { allow: pending.map((item) => item.rule), note });
+      }
+      return done();
+    }
     if (body.action === "turn") {
       await takeTurn(room, String(body.chatId || ""), canvasId, body.again === true);
       return done();
@@ -108,7 +122,7 @@ function validMembers(input: unknown): string[] {
   return out;
 }
 
-async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: boolean): Promise<void> {
+async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: boolean, approved?: { allow: string[]; note: string }): Promise<void> {
   if (!room.members.includes(chatId)) throw new Error("That agent is not in this conversation.");
   const chat = readChat(chatId);
   if (!chat.agent) throw new Error(`Choose an account for ${chat.title} first.`);
@@ -123,7 +137,7 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: 
   const project = listProjects().find((item) => item.id === (room.projectId || chat.projectId)) || null;
   // The agent works in the room's project, so a window with no project of its own still has a folder.
   // It is for this turn only: the window's own project stays as it was, so direct chats later use that one.
-  const prompt = roomPrompt({
+  const basePrompt = roomPrompt({
     room,
     me: speaker(chat),
     others: room.members.filter((id) => id !== chat.id).flatMap((id) => chats.find((item) => item.id === id) || []).filter((item) => item.agent).map(speaker),
@@ -135,6 +149,7 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: 
     agent: chat.agent,
     worktree: readSettings().worktrees,
   });
+  const prompt = approved ? `${approved.note}\n\n${basePrompt}` : basePrompt;
   if (!isCliAgent(chat.agent) && !isConnected(chat.agent)) {
     throw new NotSignedInError(`${accountName(chat.agent)} is not signed in. Sign in from the agent's window.`);
   }
@@ -145,7 +160,7 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: 
   } catch {
     images = [];
   }
-  await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, images, shown: shownTurn(room, latest.text), settings: readSettings() });
+  await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, images, allow: approved?.allow, shown: approved ? `In “${room.title}”: you approved a request` : shownTurn(room, latest.text), settings: readSettings() });
   const after = readChat(chat.id);
   // Only an answer written during this turn counts; otherwise a failed run would repost the previous one.
   const reply = [...after.messages].reverse().find((message) => message.role === "assistant" && Date.parse(message.at) >= startedAt - 1000);
@@ -165,6 +180,7 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: 
     title: after.title,
     by: reply?.by || accountName(chat.agent),
     steps: reply?.steps,
+    ...(reply?.approvals?.length ? { approvals: reply.approvals } : {}),
     ...(isCliAgent(chat.agent) && after.session?.agent === chat.agent ? { session: after.session.id } : {}),
   });
   try {

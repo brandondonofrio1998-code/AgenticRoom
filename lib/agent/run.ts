@@ -46,6 +46,8 @@ export async function runAgent(input: {
   projectId?: string | null;
   /** Pictures the person attached to this message. */
   images?: LoadedImage[];
+  /** Permission rules the person approved for this turn (Claude Code only). */
+  allow?: string[];
   settings: Settings;
 }): Promise<{ chat: ChatDoc; canvasId: string; changed: string[] }> {
   const chat = readChat(input.chatId);
@@ -53,7 +55,7 @@ export async function runAgent(input: {
   return withChatLock(chat.id, async () => {
     if (isCliAgent(chat.agent)) {
       // Claude Code and Codex do the work themselves, in the project folder, and stream into the window.
-      await runCliAgent({ chatId: chat.id, prompt: input.prompt, shown: input.shown, projectId: input.projectId, images: input.images, worktree: input.settings.worktrees });
+      await runCliAgent({ chatId: chat.id, prompt: input.prompt, shown: input.shown, projectId: input.projectId, images: input.images, worktree: input.settings.worktrees, allow: input.allow });
       return { chat: readChat(chat.id), canvasId: input.canvasId, changed: [] };
     }
     return runApiAgent(input);

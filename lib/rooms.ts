@@ -39,9 +39,9 @@ export function remembersRoom(messages: RoomMessage[], chatId: string, session: 
 export function permissionNote(agent: string, canWork: boolean): string {
   if (!canWork) return "";
   const how = agent === "claude"
-    ? "Claude Code runs in acceptEdits mode: you can read and edit files in the project, but shell commands that need approval are refused, and nobody can approve them from here."
+    ? "Claude Code runs in acceptEdits mode: you can read and edit files in the project, but other tool calls (shell commands, files outside the project) are refused at first. The person sees each refused request in the room and can approve it; once they do, you are asked to carry on, so just say what you were refused and why you need it."
     : "Codex runs in a workspace-write sandbox with approvals turned off: you can read and edit files in the project, but anything outside it, or anything needing approval, is refused.";
-  return `${how} If something is refused, say so plainly and tell the person what to run themselves instead of retrying it.`;
+  return `${how} Do not retry something that was refused in the same turn.`;
 }
 
 export type Speaker = { chatId: string; title: string; account: string };
@@ -51,7 +51,10 @@ export function transcriptText(messages: RoomMessage[]): string {
   const lines = messages.map((message) => {
     const who = message.role === "user" ? "Person" : `${message.title || "Agent"} (${message.by || "agent"})`;
     const pictures = message.images?.length ? ` [attached ${message.images.length === 1 ? "a picture" : `${message.images.length} pictures`}]` : "";
-    return `${who}: ${message.text.trim()}${pictures}`;
+    const asked = message.approvals?.length
+      ? `\n[Approval requests: ${message.approvals.map((item) => `${item.label} ${item.detail} — ${item.status === "pending" ? "waiting for the person" : item.status}`).join("; ")}]`
+      : "";
+    return `${who}: ${message.text.trim()}${pictures}${asked}`;
   });
   let out = "";
   for (let i = lines.length - 1; i >= 0; i -= 1) {

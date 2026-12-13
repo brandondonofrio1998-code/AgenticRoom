@@ -1,7 +1,7 @@
 import { cliState, accountName } from "@/lib/accounts/connect";
 import { readAccounts } from "@/lib/accounts/secrets";
 import { CLI_NAMES, cliAgentsEnabled, startCli, validSession, type CliAgent, type CliEvent, type CliRun } from "@/lib/agent/cli";
-import type { ChatDoc, ChatMessage, Step } from "@/lib/types";
+import type { Approval, ChatDoc, ChatMessage, Step } from "@/lib/types";
 import { listProjects, projectRoot, readChat, writeChat } from "@/lib/vault";
 import { prepareMcp, type McpSetup } from "@/lib/connectors/mcp";
 import { isChatBusy } from "@/lib/agent/lock";
@@ -57,7 +57,7 @@ export function settleOrphans(chats: ChatDoc[]): void {
 }
 
 /** `shown` is what the window displays as the person's message when the agent is sent more than they typed. */
-export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null; images?: LoadedImage[]; worktree?: boolean }): Promise<void> {
+export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null; images?: LoadedImage[]; worktree?: boolean; allow?: string[] }): Promise<void> {
   const chat = readChat(input.chatId);
   const agent = chat.agent as CliAgent;
   const name = CLI_NAMES[agent];
@@ -123,6 +123,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
 
   const paragraphs: string[] = [];
   const steps: Step[] = [...answer.steps];
+  const approvals: Approval[] = [];
   const keyed = new Map<string, number>();
   let session: string | undefined;
   let finalText = "";
@@ -132,7 +133,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
   const flush = (live: boolean, extra?: Partial<ChatMessage>) => {
     const current = readChat(chat.id);
     const messages = current.messages.map((message) =>
-      message.id === answer.id ? { ...message, text: paragraphs.join("\n\n"), steps: [...steps], live, ...extra } : message,
+      message.id === answer.id ? { ...message, text: paragraphs.join("\n\n"), steps: [...steps], live, ...(approvals.length ? { approvals: [...approvals] } : {}), ...extra } : message,
     );
     writeChat({
       ...current,
@@ -148,6 +149,9 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
     if (event.kind === "text") paragraphs.push(event.text);
     else if (event.kind === "final") finalText = event.text;
     else if (event.kind === "session") session = event.id;
+    else if (event.kind === "denied") {
+      if (!approvals.some((item) => item.rule === event.rule)) approvals.push({ id: `ap-${Math.random().toString(36).slice(2, 8)}`, label: event.label, detail: event.detail, rule: event.rule, status: "pending" });
+    }
     else if (event.kind === "fail") failure = event.message;
     else if (event.kind === "step") {
       const step = { label: event.label, detail: event.detail };
@@ -160,6 +164,8 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
     }
   };
 
+  // Rules the person approved in the room: exact tool calls this run may make. Claude Code only.
+  const allowArgs = agent === "claude" ? (input.allow || []).filter((rule) => /^[\w:.-]+(\([^()\r\n*]{1,300}\))?$/.test(rule)).flatMap((rule) => ["--allowedTools", rule]) : [];
   let mcp: McpSetup | null = null;
   try {
     mcp = prepareMcp(agent);
@@ -171,7 +177,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
 
   let run: CliRun;
   try {
-    run = startCli(agent, { cwd: folder, prompt, images: imagePaths, resume, extraArgs: mcp?.args, extraEnv: mcp?.env }, onEvent);
+    run = startCli(agent, { cwd: folder, prompt, images: imagePaths, resume, extraArgs: [...(mcp?.args || []), ...allowArgs], extraEnv: mcp?.env }, onEvent);
   } catch (error) {
     mcp?.cleanup();
     paragraphs.push(error instanceof Error ? error.message : `${name} could not start.`);

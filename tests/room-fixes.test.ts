@@ -89,3 +89,22 @@ test("each agent window gets its own git worktree and branch", () => {
   assert.equal(fallback.dir, plain);
   assert.ok(fallback.note);
 });
+
+test("refused Claude Code tool calls become approval requests with exact rules", async () => {
+  const { approvalRule, parseClaudeLine } = await import("../lib/agent/cli");
+  const line = JSON.stringify({ type: "result", is_error: false, result: "", permission_denials: [{ tool_name: "Bash", tool_input: { command: "git clone https://github.com/a/b /tmp/b" } }] });
+  const events = parseClaudeLine(line, "/work");
+  assert.deepEqual(events[1], { kind: "denied", label: "Ran", detail: "git clone https://github.com/a/b /tmp/b", rule: "Bash(git clone https://github.com/a/b /tmp/b)" });
+  assert.equal(approvalRule("Bash", { command: "rm -rf $(echo x)" }), null);
+  assert.equal(approvalRule("Bash", { command: "ls *" }), null);
+  assert.equal(approvalRule("Write", { file_path: "/tmp/x.txt" }), "Write(/tmp/x.txt)");
+  assert.equal(approvalRule("Write", { file_path: "relative.txt" }), null);
+  assert.equal(approvalRule("WebFetch", { url: "https://example.com/a?b=1" }), "WebFetch(domain:example.com)");
+  assert.equal(approvalRule("mcp__github__get_file", {}), "mcp__github__get_file");
+  assert.equal(approvalRule("Task", {}), null);
+});
+
+test("the transcript tells other agents what was approved or denied", () => {
+  const message: RoomMessage = { ...agent("2", "a"), approvals: [{ id: "x", label: "Ran", detail: "ls /tmp", rule: "Bash(ls /tmp)", status: "approved" }] };
+  assert.match(transcriptText([user("1"), message]), /Ran ls \/tmp — approved/);
+});
