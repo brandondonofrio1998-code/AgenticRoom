@@ -22,6 +22,7 @@ export type CliEvent =
   | { kind: "text"; text: string }
   | { kind: "step"; key?: string; label: string; detail: string }
   | { kind: "session"; id: string }
+  | { kind: "denied"; label: string; detail: string; rule: string }
   | { kind: "final"; text: string }
   | { kind: "fail"; message: string }
   | { kind: "done" };
@@ -108,6 +109,37 @@ export function claudeToolStep(name: string, rawInput: unknown, cwd: string): St
   }
 }
 
+/**
+ * The permission rule that approving one refused tool call would add, or null when it cannot be
+ * stated safely (the person then runs it themselves). Rules are exact: one command, one path, one site.
+ */
+export function approvalRule(name: string, rawInput: unknown): string | null {
+  const input = asObject(rawInput);
+  const safe = (value: string) => value.length > 0 && value.length <= 300 && !/[()*\r\n\0]/.test(value);
+  switch (name) {
+    case "Bash": {
+      const command = str(input.command).trim();
+      return safe(command) ? `Bash(${command})` : null;
+    }
+    case "Edit":
+    case "MultiEdit":
+    case "Write": {
+      const file = str(input.file_path);
+      return safe(file) && path.isAbsolute(file) ? `${name === "MultiEdit" ? "Edit" : name}(${file})` : null;
+    }
+    case "WebFetch": {
+      try {
+        const host = new URL(str(input.url)).hostname;
+        return /^[a-z0-9.-]+$/i.test(host) ? `WebFetch(domain:${host})` : null;
+      } catch {
+        return null;
+      }
+    }
+    default:
+      return /^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$/.test(name) ? name : null;
+  }
+}
+
 /** Reads one line of `claude -p --output-format stream-json`. Lines it does not know are ignored. */
 export function parseClaudeLine(line: string, cwd: string): CliEvent[] {
   const event = parseJson(line);
@@ -136,7 +168,11 @@ export function parseClaudeLine(line: string, cwd: string): CliEvent[] {
       for (const denial of event.permission_denials) {
         const item = asObject(denial);
         const step = claudeToolStep(str(item.tool_name), item.tool_input, cwd);
-        if (step) out.push({ kind: "step", label: "Needs your approval", detail: `${step.label} ${step.detail}`.trim() });
+        if (!step) continue;
+        const detail = `${step.label} ${step.detail}`.trim();
+        out.push({ kind: "step", label: "Needs your approval", detail });
+        const rule = approvalRule(str(item.tool_name), item.tool_input);
+        if (rule) out.push({ kind: "denied", label: step.label, detail: step.detail, rule });
       }
     }
     if (event.is_error === true || (typeof event.subtype === "string" && event.subtype.startsWith("error"))) {
