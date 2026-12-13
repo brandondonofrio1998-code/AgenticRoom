@@ -4,6 +4,8 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
 ### Changed
 - Security: `npm run dev` and `npm start` now listen on 127.0.0.1 only, and the API answers only requests addressed to this computer (127.0.0.1, localhost, [::1]). Set `AGENTICROOM_ALLOW_LAN=1` to opt out. (Codex review F7)
 - The branch clean-up workflow only deletes `claude/*` branches and never `dev` or `main`; real failures now fail the run instead of being hidden. (B1)
