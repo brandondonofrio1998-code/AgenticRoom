@@ -5,6 +5,7 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 ## [Unreleased]
 
 ### Added
+- `Release notes` workflow: sets a published release's description from `release-notes/<version>.md` when that file changes on `main`, or on demand from the Actions tab.
 - Settings: "Give each Claude Code and Codex window its own git worktree". In a project that is a git repository, each window works on its own branch (`agenticroom/<name>-<id>`) in a folder next to the repository, so agents no longer edit the same files. Off by default; falls back to the project folder, with a note, when git is not available. A window's session only resumes in the folder it started in.
 - Approvals in the room: when Claude Code is refused a tool call (a shell command, a file outside the project, a web site), the room shows each request with Approve and Deny. Approve lets that exact command, path or site through and asks the agent to carry on; Deny just records it, and the other agents read the answer in the transcript. Codex runs sandboxed with approvals off, so it cannot ask.
 - Room agents are told which permission mode they run in (Claude Code: acceptEdits, Codex: workspace-write with approvals off), so they stop asking for approvals nobody can give.
