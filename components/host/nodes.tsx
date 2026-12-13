@@ -1,5 +1,6 @@
 "use client";
 
+import { EarlierButton, useEarlier } from "@/components/host/earlier";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -114,8 +115,9 @@ function ChatBody({
   const chat = state.chats.find((item) => item.id === node.chatId);
   const [draft, setDraft] = useState("");
   const attach = useAttachments();
+  const history = useEarlier("chat", chat?.id, chat?.messages ?? [], chat?.hidden);
   const lastMessage = chat?.messages[chat.messages.length - 1];
-  const progress = `${chat?.messages.length}:${lastMessage?.text.length}:${lastMessage?.steps.length}`;
+  const progress = `${chat?.messages.length}:${lastMessage?.id}:${lastMessage?.text.length}:${lastMessage?.steps.length}`;
   // Keep the newest words in view while an agent writes, unless the person scrolled up to read.
   const scroll = useStickToBottom(progress, lastMessage?.role === "user" ? chat?.messages.length : undefined);
   if (!chat) return <Off label="this agent is not in the vault." />;
@@ -149,7 +151,8 @@ function ChatBody({
             {!onThisComputer && (project ? `, working in ${project.name}.` : ". Add a project to give it a folder to work in.")}
           </p>
         )}
-        {chat.messages.map((message) => (
+        <EarlierButton more={history.more} loading={history.loading} failed={history.failed} onClick={() => void history.loadMore()} />
+        {history.all.map((message) => (
           <article key={message.id} className="space-y-1">
             <p className="font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
               {message.role === "user" ? "You" : message.by || "Agent"}

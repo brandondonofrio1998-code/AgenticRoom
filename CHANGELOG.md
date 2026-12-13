@@ -13,7 +13,10 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 - A model server's answer that is still being written is no longer marked "closed before this finished" by the next poll; all workers share one busy registry, and deleting a window stops a model answer too. (F2)
 - Plain JSON answers from servers that ignore streaming (compact or pretty-printed, with newlines) are no longer discarded. (F3)
 - Refreshing, adding, or token-refreshing an account no longer overwrites changes made while it waited, or brings back a removed server. (F4)
-- Empty folders now count toward the 400-item project file list, and the scan has a folder budget; live polling no longer sends a new request while the last one is unfinished. (F5)
+- Live updates while an agent works are now incremental: the page asks `/api/live` for only the windows and conversations that changed, and refreshes the full state every ~5 seconds instead of every 900 ms. (F5)
+- Windows and conversations send only their newest 60 messages; a "Show earlier" button loads older pages from `/api/history`. (F5)
+- A window that is answering is kept in memory and written to disk at most every 2 seconds (and immediately when it finishes), instead of rewriting the whole chat file every 300 ms. (F5)
+- Project file lists and the installed-tool check are reused for a moment during polls; empty folders count toward the 400-item cap, the scan has a folder budget, and polling never stacks requests. (F5)
 - Multi-file HTML previews load their stylesheets, scripts and images: files are served at `/api/site/<project>/<path>`, and older query-string links get a matching base address. (F6)
 
 ### Added

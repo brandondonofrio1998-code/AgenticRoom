@@ -33,6 +33,8 @@ export type ChatDoc = {
   partner?: string;
   /** The Claude Code or Codex conversation behind this window, so a follow-up continues it. */
   session?: { agent: AgentId; id: string };
+  /** Set only on what the server sends: how many earlier messages were left out of `messages`. */
+  hidden?: number;
 };
 
 /** One line of a conversation: what the person said, or what one agent answered. */
@@ -59,6 +61,8 @@ export type RoomDoc = {
   /** Ids of the agent windows taking part. */
   members: string[];
   messages: RoomMessage[];
+  /** Set only on what the server sends: how many earlier messages were left out of `messages`. */
+  hidden?: number;
 };
 
 export type UsageView = {

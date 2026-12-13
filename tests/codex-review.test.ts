@@ -247,3 +247,95 @@ test("B1: the branch clean-up workflow can never delete dev or main", () => {
   assert.match(text, /head\.ref != 'dev'/);
   assert.doesNotMatch(text, /\|\| true/);
 });
+
+import { GET as liveGet } from "../app/api/live/route";
+import { GET as historyGet } from "../app/api/history/route";
+import { chatsChangedSince, readState, removeChat } from "../lib/vault";
+import { HISTORY_PAGE, earlier } from "../lib/paging";
+import { cliStatus } from "../lib/terminal";
+
+const message = (n: number) => ({ id: `m${n}`, role: "user" as const, text: `message ${n}`, at: "2026-01-01T00:00:00Z", steps: [] });
+const chatFile = (id: string) => path.join(process.env.HOST_VAULT!, "chats", `${id}.json`);
+
+test("F5: a working window is written to disk at most every couple of seconds, but readers always see the newest words", () => {
+  freshVault();
+  writeChat({ id: "w1", title: "W", projectId: null, status: "working", messages: [message(1)] } as ChatDoc);
+  writeChat({ id: "w1", title: "W", projectId: null, status: "working", messages: [message(1), message(2)] } as ChatDoc);
+  writeChat({ id: "w1", title: "W", projectId: null, status: "working", messages: [message(1), message(2), message(3)] } as ChatDoc);
+  assert.equal(JSON.parse(fs.readFileSync(chatFile("w1"), "utf8")).messages.length, 1, "later ticks stay in memory");
+  assert.equal(readChat("w1").messages.length, 3);
+  assert.equal(listChats().find((chat) => chat.id === "w1")!.messages.length, 3);
+  // Finishing writes everything at once.
+  writeChat({ ...readChat("w1"), status: "idle" });
+  assert.equal(JSON.parse(fs.readFileSync(chatFile("w1"), "utf8")).messages.length, 3);
+  assert.equal(readChat("w1").status, "idle");
+  // Removing a window mid-answer is not undone by the copy in memory.
+  writeChat({ ...readChat("w1"), status: "working" });
+  removeChat("w1");
+  assert.throws(() => readChat("w1"));
+  assert.equal(fs.existsSync(chatFile("w1")), false);
+});
+
+test("F5: state sends only the newest messages, and older ones come back page by page", async () => {
+  freshVault();
+  const all = Array.from({ length: HISTORY_PAGE * 2 + 10 }, (_, i) => message(i));
+  writeChat({ id: "big", title: "B", projectId: null, status: "idle", messages: all } as ChatDoc);
+  const state = await readState();
+  const sent = state.chats.find((chat) => chat.id === "big")!;
+  assert.equal(sent.messages.length, HISTORY_PAGE);
+  assert.equal(sent.hidden, all.length - HISTORY_PAGE);
+  assert.equal(sent.messages[0].id, `m${all.length - HISTORY_PAGE}`);
+  const ask = (before: string) => historyGet(new Request(`http://${HOST}/api/history?kind=chat&id=big&before=${before}`));
+  const page = (await (await ask(sent.messages[0].id)).json()) as { messages: { id: string }[]; remaining: number };
+  assert.equal(page.messages.length, HISTORY_PAGE);
+  assert.equal(page.messages.at(-1)!.id, `m${all.length - HISTORY_PAGE - 1}`);
+  assert.equal(page.remaining, 10);
+  const last = (await (await ask(page.messages[0].id)).json()) as { messages: unknown[]; remaining: number };
+  assert.equal(last.messages.length, 10);
+  assert.equal(last.remaining, 0);
+  assert.equal(earlier(all, "m0").messages.length, 0);
+  assert.equal((await historyGet(new Request(`http://${HOST}/api/history?kind=chat&id=nope&before=x`))).status, 404);
+});
+
+test("F5: the live poll returns only what changed since the last answer", async () => {
+  freshVault();
+  writeChat({ id: "a", title: "A", projectId: null, status: "idle", messages: [message(1)] } as ChatDoc);
+  const get = async (since?: number) =>
+    (await (await liveGet(new Request(`http://${HOST}/api/live${since === undefined ? "" : `?since=${since}`}`))).json()) as { now: number; chats: ChatDoc[]; rooms: unknown[] };
+  await new Promise((r) => setTimeout(r, 5));
+  const first = await get();
+  assert.deepEqual(first.chats, [], "no baseline yet: only the time comes back");
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await get(first.now)).chats.length, 0, "nothing changed");
+  writeChat({ id: "a", title: "A", projectId: null, status: "working", messages: [message(1), message(2)] } as ChatDoc);
+  const second = await get(first.now);
+  assert.equal(second.chats.length, 1);
+  assert.equal(second.chats[0].messages.length, 2);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await get(second.now + 1)).chats.length, 0);
+  assert.equal(chatsChangedSince(0).length, 1);
+});
+
+test("F5: polling reuses a project's file list for a moment; everything else scans afresh", async () => {
+  freshVault();
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "codex-cache-"));
+  fs.writeFileSync(path.join(folder, "a.txt"), "a");
+  addProject({ path: folder });
+  const names = async (poll: boolean) => (await readState(undefined, { poll })).projectFiles.map((file) => file.name);
+  assert.deepEqual(await names(false), ["a.txt"]);
+  fs.writeFileSync(path.join(folder, "b.txt"), "b");
+  assert.deepEqual(await names(true), ["a.txt"], "a poll may reuse the list");
+  assert.deepEqual(await names(false), ["a.txt", "b.txt"], "a normal request always looks again");
+});
+
+test("F5: the installed-tool check is remembered, and forgotten when the search path changes", () => {
+  const before = process.env.PATH;
+  const first = cliStatus();
+  assert.equal(cliStatus(), first, "same answer object while it is fresh");
+  process.env.PATH = `${before}${path.delimiter}/nowhere`;
+  try {
+    assert.notEqual(cliStatus(), first, "a changed PATH is looked up again");
+  } finally {
+    process.env.PATH = before;
+  }
+});

@@ -51,7 +51,7 @@ import { RoomBody } from "@/components/host/room";
 import { ConfirmDelete, Desk, WindowTitle, type DeskWindow, type WindowLayout } from "@/components/host/desk";
 import { NodeBody, type AccountHooks } from "@/components/host/nodes";
 import { SettingsDialog, UpdateDialog } from "@/components/host/settings-dialog";
-import type { AccountPublic, CanvasNode, HostState, ImageRef, UpdateStatus } from "@/lib/types";
+import type { AccountPublic, CanvasNode, ChatDoc, HostState, ImageRef, RoomDoc, UpdateStatus } from "@/lib/types";
 import { TILE_KINDS, tileRects, type Bounds, type TileKind } from "@/lib/windows";
 
 type Pane =
@@ -65,6 +65,14 @@ const OPEN_KEY = "host-open-panes";
 const RAIL_KEY = "host-rail-open";
 const LAYOUT_KEY = "host-window-layout";
 const PROJECT_KEY = "host-active-project";
+
+/** Replaces the items that came back by id and adds the new ones, keeping the order of the rest. */
+function mergeById<T extends { id: string }>(current: T[], fresh: T[]): T[] {
+  const incoming = new Map(fresh.map((item) => [item.id, item]));
+  const merged = current.map((item) => incoming.get(item.id) ?? item);
+  for (const item of fresh) if (!current.some((existing) => existing.id === item.id)) merged.push(item);
+  return merged;
+}
 
 export function Workspace() {
   const [state, setState] = useState<HostState | null>(null);
@@ -104,8 +112,11 @@ export function Workspace() {
     setAccountsReady(true);
   }, []);
 
-  const load = useCallback(async (canvasId?: string) => {
-    const query = canvasId ? `?canvas=${encodeURIComponent(canvasId)}` : "";
+  const load = useCallback(async (canvasId?: string, poll = false) => {
+    const params = new URLSearchParams();
+    if (canvasId) params.set("canvas", canvasId);
+    if (poll) params.set("poll", "1");
+    const query = params.size ? `?${params}` : "";
     const next = await request<HostState>(`/api/state${query}`);
     setState(next);
     setError(null);
@@ -143,12 +154,27 @@ export function Workspace() {
   useEffect(() => {
     if (!anyWorking) return;
     const canvasId = state?.canvas.id;
-    // A slow reply must not be followed by more requests piling up behind it.
+    // Most ticks ask only for the windows and conversations that changed; every few seconds the whole
+    // state is refreshed too (new files, new cards). A slow reply must not be followed by more requests.
     let inFlight = false;
+    let since: number | undefined;
+    let ticks = 0;
+    const tick = async () => {
+      if (ticks++ % 6 === 0) {
+        await load(canvasId, true);
+        since = undefined;
+      }
+      const url = since === undefined ? "/api/live" : `/api/live?since=${since}`;
+      const live = await request<{ now: number; chats: ChatDoc[]; rooms: RoomDoc[] }>(url);
+      since = live.now;
+      if (live.chats.length || live.rooms.length) {
+        setState((current) => (current ? { ...current, chats: mergeById(current.chats, live.chats), rooms: mergeById(current.rooms, live.rooms) } : current));
+      }
+    };
     const timer = window.setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      load(canvasId)
+      tick()
         .catch(() => undefined)
         .finally(() => {
           inFlight = false;
