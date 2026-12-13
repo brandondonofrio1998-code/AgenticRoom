@@ -2,11 +2,13 @@
 # Raise "version" in package.json and lib/version.ts, add release-notes/<version>.md, and merge:
 # this builds the Windows, Mac and Linux installers, runs the tests and the packaged-server check,
 # and publishes v<version> with the files installed copies update from.
+# Pushes to dev and pull requests build and test the same installers but never publish: the installers
+# are attached to the run as a "test-installers" artifact, for trying dev before it is promoted to main.
 name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   # Pull requests run the same build and checks, without publishing.
   pull_request:
   workflow_dispatch:
@@ -15,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -32,7 +34,7 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] || [ "$GITHUB_REF" != "refs/heads/main" ]; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
           elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "v$version is already released; nothing to do."
@@ -95,8 +97,21 @@ jobs:
         # Wine 9.0 aborts at start-up when TMPDIR is set.
         run: env -u TMPDIR npm run pack:desktop
 
+      - name: Keep the installers for testing
+        if: steps.version.outputs.needed == 'true' && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-installers
+          retention-days: 14
+          if-no-files-found: error
+          # No latest*.yml: a test build must not look like an update feed.
+          path: |
+            dist/AgenticRoom-Setup-*.exe
+            dist/AgenticRoom-*.dmg
+            dist/AgenticRoom-*-linux-*
+
       - name: Publish the release
-        if: steps.version.outputs.needed == 'true' && github.event_name != 'pull_request'
+        if: steps.version.outputs.needed == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TARGET: ${{ github.sha }}

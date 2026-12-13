@@ -4,6 +4,9 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 
 ## [Unreleased]
 
+### Changed
+- Pushes to `dev` (and pull requests) now keep the Windows, Mac and Linux installers as a 14-day `test-installers` artifact on the Release workflow run, so `dev` can be installed and tried before it is promoted. Only `main` publishes a release.
+
 ### Added
 - Settings: "Give each Claude Code and Codex window its own git worktree". In a project that is a git repository, each window works on its own branch (`agenticroom/<name>-<id>`) in a folder next to the repository, so agents no longer edit the same files. Off by default; falls back to the project folder, with a note, when git is not available. A window's session only resumes in the folder it started in.
 - Approvals in the room: when Claude Code is refused a tool call (a shell command, a file outside the project, a web site), the room shows each request with Approve and Deny. Approve lets that exact command, path or site through and asks the agent to carry on; Deny just records it, and the other agents read the answer in the transcript. Codex runs sandboxed with approvals off, so it cannot ask.
