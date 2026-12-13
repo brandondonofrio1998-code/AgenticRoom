@@ -4,6 +4,9 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 
 ## [Unreleased]
 
+### Added
+- `Release notes` workflow: sets a published release's description from `release-notes/<version>.md` when that file changes on `main`, or on demand from the Actions tab.
+
 ## [0.5.0] - 2026-12-13
 
 ### Changed
