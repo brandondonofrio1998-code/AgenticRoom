@@ -54,3 +54,11 @@ npm run release        # needs GH_TOKEN; uploads dist/ to a new GitHub release
 - A conversation set to an account that is not signed in must not send: `runAgent` throws `NotSignedInError` (HTTP 409, `code: "not_signed_in"`) instead of answering with the local worker.
 - `npm run pack:desktop` ends with `scripts/smoke-server.mjs`, which copies each packaged server to a temp folder, adds a temp project folder, and runs a sample edit there. It also accepts extra server folders as arguments.
 - Model servers (Ollama, LM Studio, llama.cpp, vLLM, Jan, OpenRouter, any OpenAI-compatible URL) are accounts with id `local:<slug>`, kept in `accounts.json` under `endpoints`. `lib/accounts/endpoints.ts` holds presets, address checks (plain http only on this computer or the home network), discovery of running servers on their usual ports, model and vision detection, and the streamed chat call (reasoning in `<think>` tags is hidden). `tests/endpoints.test.ts` tests it against a fake Ollama.
+
+## Git, Branching & Changelog Workflow
+
+- **Never commit or push directly to `main`.** Only the repo owner promotes `dev` to `main`. A push to `main` publishes a release (see Releases and updates), so promotion is the release step.
+- **All work goes to `dev` first.** Commit directly to `dev` when working locally. The owner tests `dev`, then promotes it.
+- **If the environment requires a temporary `claude/*` branch**, open the pull request targeting `dev` (not `main`) and clean up the temporary branch once merged. Do not leave stale `claude/*` branches behind. (`.github/workflows/delete-merged-branch.yml` deletes a PR's branch after it merges, once it is on the default branch.)
+- **Maintain `CHANGELOG.md` at the repo root.** For every change committed to `dev`, add a brief entry under `## [Unreleased]`, grouped by Added / Changed / Fixed. When `dev` is promoted to `main`, move those entries under the new version heading and date (this matches `release-notes/<version>.md`).
+- Pull requests run the release build and tests without publishing, so a PR into `dev` is checked before it lands.
