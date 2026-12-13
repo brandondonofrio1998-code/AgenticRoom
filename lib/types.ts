@@ -33,6 +33,8 @@ export type ChatDoc = {
   partner?: string;
   /** The Claude Code or Codex conversation behind this window, so a follow-up continues it. */
   session?: { agent: AgentId; id: string };
+  /** Set only on what the server sends: how many earlier messages were left out of `messages`. */
+  hidden?: number;
 };
 
 /** One line of a conversation: what the person said, or what one agent answered. */
@@ -59,6 +61,8 @@ export type RoomDoc = {
   /** Ids of the agent windows taking part. */
   members: string[];
   messages: RoomMessage[];
+  /** Set only on what the server sends: how many earlier messages were left out of `messages`. */
+  hidden?: number;
 };
 
 export type UsageView = {
@@ -154,6 +158,10 @@ export const THEME_IDS = [
 ] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
+/** Light, Dark, or follow the computer (System). Layered on whichever theme is picked. */
+export const COLOR_MODES = ["system", "light", "dark"] as const;
+export type ColorMode = (typeof COLOR_MODES)[number];
+
 export type Settings = {
   provider: ProviderId;
   compatibleBaseUrl: string;
@@ -162,6 +170,7 @@ export type Settings = {
   plugins: PluginFlags;
   updateFeedUrl: string;
   theme: ThemeId;
+  colorMode: ColorMode;
 };
 
 export type SettingsPublic = Omit<Settings, "compatibleKey"> & { hasKey: boolean };

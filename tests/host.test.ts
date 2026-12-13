@@ -31,6 +31,7 @@ const localSettings: Settings = {
   plugins: { notes: true, terminal: true, web: true, flows: true, cards: true },
   updateFeedUrl: "",
   theme: "phosphor",
+  colorMode: "system",
 };
 
 function freshVault(): string {

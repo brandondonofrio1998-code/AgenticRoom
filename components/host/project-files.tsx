@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MiniMarkdown } from "@/components/host/markdown";
 import { bridge, copyPath, managerName, openInDefaultApp, ShowInFolderButton, showInFolder } from "@/components/host/reveal";
+import { sitePath } from "@/lib/site-path";
 import type { ProjectFile } from "@/lib/types";
 
 export const REFRESH_EVENT = "agenticroom:refresh";
@@ -261,12 +262,12 @@ export function ProjectFiles({ projectId, files, truncated }: { projectId: strin
             {preview?.kind === "none" && <p className="text-[12px] text-muted-foreground">{preview.reason}</p>}
             {preview?.kind === "image" && (
               // eslint-disable-next-line @next/next/no-img-element -- a project file served by this app, not a site asset.
-              <img alt={selected} src={`/api/preview?project=${encodeURIComponent(projectId)}&file=${encodeURIComponent(selected)}`} className="max-w-full" />
+              <img alt={selected} src={sitePath(projectId, selected)} className="max-w-full" />
             )}
             {preview?.kind === "page" && (
               <iframe
                 title={selected}
-                src={`/api/preview?project=${encodeURIComponent(projectId)}&file=${encodeURIComponent(selected)}`}
+                src={sitePath(projectId, selected)}
                 sandbox="allow-scripts"
                 className="h-72 w-full bg-white"
               />

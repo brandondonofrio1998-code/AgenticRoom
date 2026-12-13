@@ -27,7 +27,7 @@ export async function POST(request: Request) {
 
     if (body.action === "create") {
       const projects = listProjects();
-      const project = projects.find((item) => item.id === body.projectId) || projects[0] || null;
+      const project = body.projectId === undefined ? projects[0] || null : projects.find((item) => item.id === body.projectId) || null;
       const room: RoomDoc = {
         id: randomUUID().slice(0, 8),
         title: clean(body.title, 48) || `Conversation ${listRooms().length + 1}`,

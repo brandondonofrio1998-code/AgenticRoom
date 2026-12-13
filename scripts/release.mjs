@@ -21,6 +21,17 @@ const assets = [
   `AgenticRoom-${version}-mac-intel.dmg`,
 ].map((name) => path.join(root, "dist", name));
 
+// Linux: AppImage, deb, rpm, pacman and tar.gz for x64 and arm64, plus the files AppImages update from.
+// Each format names its own CPU (amd64, x86_64, aarch64...), so the files are found by prefix.
+const linuxPackages = fs
+  .readdirSync(path.join(root, "dist"))
+  .filter((name) => name.startsWith(`AgenticRoom-${version}-linux-`) && /\.(AppImage|deb|rpm|pacman|tar\.gz)$/.test(name));
+if (linuxPackages.length < 10) {
+  console.error(`Expected 10 Linux packages (5 formats x 2 CPUs), found ${linuxPackages.length}.`);
+  process.exit(1);
+}
+assets.push(...[...linuxPackages, "latest-linux.yml", "latest-linux-arm64.yml"].map((name) => path.join(root, "dist", name)));
+
 const missing = assets.filter((file) => !fs.existsSync(file));
 if (missing.length) {
   console.error(`Run npm run pack:desktop first. Missing:\n${missing.join("\n")}`);

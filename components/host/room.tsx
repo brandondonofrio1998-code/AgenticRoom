@@ -1,5 +1,6 @@
 "use client";
 
+import { EarlierButton, useEarlier } from "@/components/host/earlier";
 import { useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,13 +40,14 @@ export function RoomBody({
   const room = state.rooms.find((item) => item.id === roomId);
   const [draft, setDraft] = useState("");
   const attach = useAttachments();
+  const history = useEarlier("room", room?.id, room?.messages ?? [], room?.hidden);
   const count = room?.messages.length ?? 0;
   const lastRoomMessage = room?.messages[count - 1];
   // The agent whose turn it is writes into its own window's messages, so watch those too.
   const speakerChat = speaking?.chatId ? state.chats.find((chat) => chat.id === speaking.chatId) : undefined;
   const speakerLast = speakerChat?.messages[speakerChat.messages.length - 1];
   const scroll = useStickToBottom(
-    `${count}:${lastRoomMessage?.text.length}:${speaking?.chatId}:${speakerLast?.text.length}:${speakerLast?.steps.length}`,
+    `${count}:${lastRoomMessage?.id}:${lastRoomMessage?.text.length}:${speaking?.chatId}:${speakerLast?.text.length}:${speakerLast?.steps.length}`,
     lastRoomMessage?.role === "user" ? count : undefined,
   );
   if (!room) return <p className="p-3 text-sm text-muted-foreground">This conversation is not in the vault.</p>;
@@ -123,7 +125,8 @@ export function RoomBody({
               : `Say something. ${members.map((chat) => chat.title).join(", ")} will each answer in turn.`}
           </p>
         )}
-        {room.messages.map((message) => (
+        <EarlierButton more={history.more} loading={history.loading} failed={history.failed} onClick={() => void history.loadMore()} />
+        {history.all.map((message) => (
           <article key={message.id} className="space-y-1">
             <p className="font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
               {message.role === "user" ? "You" : `${message.title || "Agent"} · ${message.by || "agent"}`}

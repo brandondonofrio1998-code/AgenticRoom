@@ -12,7 +12,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { bridge, managerName } from "@/components/host/reveal";
-import type { HostState, PluginFlags, ProviderId, ThemeId, UpdateStatus } from "@/lib/types";
+import { applyAppearance, MODE_LABELS } from "@/components/host/appearance";
+import { COLOR_MODES } from "@/lib/types";
+import type { ColorMode, HostState, PluginFlags, ProviderId, ThemeId, UpdateStatus } from "@/lib/types";
 
 const COLORS: { id: ThemeId; label: string; ink: string; glow: string }[] = [
   { id: "phosphor", label: "Phosphor", ink: "oklch(0.16 0.02 155)", glow: "oklch(0.8 0.16 152)" },
@@ -51,6 +53,7 @@ export function SettingsDialog({
     plugins: PluginFlags;
     updateFeedUrl: string;
     theme: ThemeId;
+    colorMode: ColorMode;
   }) => Promise<void>;
   onReset: () => Promise<void>;
 }) {
@@ -62,6 +65,8 @@ export function SettingsDialog({
   const [plugins, setPlugins] = useState<PluginFlags>(state.settings.plugins);
   const [theme, setTheme] = useState<ThemeId>(state.settings.theme);
   const themeRef = useRef<ThemeId>(state.settings.theme);
+  const [colorMode, setColorMode] = useState<ColorMode>(state.settings.colorMode);
+  const modeRef = useRef<ColorMode>(state.settings.colorMode);
   const [confirmReset, setConfirmReset] = useState(false);
   const saved = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -80,6 +85,7 @@ export function SettingsDialog({
         plugins,
         updateFeedUrl: state.settings.updateFeedUrl,
         theme: themeRef.current,
+        colorMode: modeRef.current,
       });
       saved.current = true;
       onOpenChange(false);
@@ -109,7 +115,7 @@ export function SettingsDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !saved.current) document.documentElement.dataset.theme = state.settings.theme;
+        if (!next && !saved.current) applyAppearance(state.settings.theme, state.settings.colorMode);
         onOpenChange(next);
       }}
     >
@@ -164,6 +170,29 @@ export function SettingsDialog({
               </label>
             </div>
           )}
+          <fieldset className="space-y-2">
+            <legend>Appearance</legend>
+            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Color mode">
+              {COLOR_MODES.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={colorMode === id}
+                  data-testid={`mode-${id}`}
+                  className={`border px-2 py-1.5 text-center ${colorMode === id ? "border-primary text-primary" : "border-border"}`}
+                  onClick={() => {
+                    modeRef.current = id;
+                    setColorMode(id);
+                    applyAppearance(themeRef.current, id);
+                  }}
+                >
+                  {MODE_LABELS[id]}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">System follows your computer. Light themes switch with it; dark themes (like Phosphor) stay dark unless you pick Light.</p>
+          </fieldset>
           {([
             ["Colors", COLORS],
             ["Looks", LOOKS],
@@ -183,7 +212,7 @@ export function SettingsDialog({
                     onClick={() => {
                       themeRef.current = item.id;
                       setTheme(item.id);
-                      document.documentElement.dataset.theme = item.id;
+                      applyAppearance(item.id, modeRef.current);
                     }}
                   >
                     <span className="inline-flex h-4 w-6 shrink-0 border border-white/20" aria-hidden>

@@ -29,6 +29,7 @@ const settings: Settings = {
   plugins: { notes: true, terminal: true, web: true, flows: true, cards: true },
   updateFeedUrl: "",
   theme: "phosphor",
+  colorMode: "system",
 };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 

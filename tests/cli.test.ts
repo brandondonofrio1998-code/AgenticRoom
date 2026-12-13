@@ -136,7 +136,9 @@ test("the Node.js inside the app is searched first and handed to agents", () => 
   fs.writeFileSync(path.join(dir, "node"), "#!/bin/sh\n", { mode: 0o755 });
   const env = { PATH: "/usr/bin", HOST_NODE_DIR: dir };
   assert.equal(searchDirs(env, "linux", "/home/x")[0], dir);
-  assert.equal(childEnv(env).PATH?.split(path.delimiter)[0], dir);
+  // childEnv writes the search path as "Path" on Windows and "PATH" elsewhere.
+  const child = childEnv(env);
+  assert.equal((child.Path ?? child.PATH)?.split(path.delimiter)[0], dir);
   assert.equal(findCommand("node", env, "linux"), path.join(dir, "node"));
   // A folder that does not exist is ignored.
   assert.notEqual(searchDirs({ PATH: "/usr/bin", HOST_NODE_DIR: path.join(dir, "missing") }, "linux", "/home/x")[0], path.join(dir, "missing"));
@@ -517,4 +519,12 @@ test("the agent in a conversation is the same session as its own window", { skip
   assert.match(runs[2].input, /Second question/);
   assert.equal(readChat("chat-claude").messages.length, 6, "all three exchanges live in one window");
   teardown(bin);
+});
+
+test("Linux looks in the folders a launcher entry's short PATH leaves out", () => {
+  const dirs = searchDirs({ PATH: "/usr/bin", npm_config_prefix: "/opt/npm-global", PNPM_HOME: "/home/x/pn" }, "linux", "/home/x");
+  for (const dir of ["/usr/local/bin", "/snap/bin", "/home/linuxbrew/.linuxbrew/bin", "/home/x/.cargo/bin", "/opt/npm-global/bin", "/home/x/pn"]) {
+    assert.ok(dirs.includes(dir), dir);
+  }
+  assert.equal(new Set(dirs).size, dirs.length);
 });

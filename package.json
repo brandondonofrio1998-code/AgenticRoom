@@ -1,13 +1,15 @@
 {
   "name": "agenticroom",
-  "version": "0.4.6",
+  "version": "0.5.0",
   "private": true,
+  "description": "A free local canvas for running your coding agents side by side.",
+  "author": "AgenticRoom",
   "scripts": {
-    "dev": "next dev --turbopack -p 3847 -H 0.0.0.0",
+    "dev": "next dev --turbopack -p 3847 -H 127.0.0.1",
     "build": "next build --turbopack",
-    "start": "next start -p 3847 -H 0.0.0.0",
+    "start": "next start -p 3847 -H 127.0.0.1",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --import ./tests/register.mjs --test tests/host.test.ts tests/cli.test.ts tests/connectors.test.ts tests/review-fixes.test.ts tests/audit-fixes.test.ts tests/followup-fixes.test.ts tests/update-check.test.ts tests/reveal.test.ts tests/project-files.test.ts tests/attachments.test.ts tests/themes.test.ts tests/endpoints.test.ts",
+    "test": "node --experimental-strip-types --import ./tests/register.mjs --test tests/host.test.ts tests/cli.test.ts tests/connectors.test.ts tests/review-fixes.test.ts tests/audit-fixes.test.ts tests/followup-fixes.test.ts tests/update-check.test.ts tests/reveal.test.ts tests/project-files.test.ts tests/attachments.test.ts tests/themes.test.ts tests/endpoints.test.ts tests/codex-review.test.ts tests/appearance.test.ts",
     "desktop": "electron desktop/main.mjs",
     "pack:desktop": "next build && node scripts/pack-desktop.mjs",
     "release": "node scripts/release.mjs",
@@ -121,6 +123,97 @@
         "repo": "AgenticRoom",
         "releaseType": "release"
       }
-    ]
-  }
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "pacman",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "Development",
+      "icon": "public/icon-512.png",
+      "executableName": "agenticroom",
+      "synopsis": "Rooms where AI coding agents work together",
+      "description": "AgenticRoom puts Claude Code, Codex and chat models in windows and rooms on one desk.",
+      "maintainer": "AgenticRoom <noreply@agenticroom.app>",
+      "vendor": "AgenticRoom",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "AgenticRoom",
+          "Keywords": "AI;agents;Claude;Codex;chat;"
+        }
+      },
+      "artifactName": "AgenticRoom-${version}-linux-${arch}.${ext}"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0"
+      ]
+    },
+    "rpm": {
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libXScrnSaver",
+        "libXtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "libuuid"
+      ]
+    },
+    "pacman": {
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libxss",
+        "libxtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "util-linux-libs"
+      ]
+    }
+  },
+  "desktopName": "agenticroom.desktop"
 }
