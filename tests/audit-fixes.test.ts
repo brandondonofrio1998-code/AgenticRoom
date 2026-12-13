@@ -26,6 +26,7 @@ const settings: Settings = {
   updateFeedUrl: "",
   theme: "phosphor",
   colorMode: "system",
+  worktrees: false,
 };
 
 function freshVault(): string {

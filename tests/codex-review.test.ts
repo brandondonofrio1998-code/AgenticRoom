@@ -25,6 +25,7 @@ const settings: Settings = {
   updateFeedUrl: "",
   theme: "phosphor",
   colorMode: "system",
+  worktrees: false,
 };
 const HOST = "127.0.0.1:3847";
 

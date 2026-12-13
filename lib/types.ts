@@ -33,6 +33,8 @@ export type ChatDoc = {
   partner?: string;
   /** The Claude Code or Codex conversation behind this window, so a follow-up continues it. */
   session?: { agent: AgentId; id: string };
+  /** The folder Claude Code or Codex last ran in. A session only resumes in the same folder. */
+  workdir?: string;
   /** Set only on what the server sends: how many earlier messages were left out of `messages`. */
   hidden?: number;
 };
@@ -51,6 +53,8 @@ export type RoomMessage = {
   title?: string;
   by?: string;
   steps?: Step[];
+  /** The tool session the agent answered from, so a later turn can tell whether it still remembers the room. */
+  session?: string;
 };
 
 /** A conversation: a room where agent windows meet and talk. It is not an agent and has no account. */
@@ -171,6 +175,8 @@ export type Settings = {
   updateFeedUrl: string;
   theme: ThemeId;
   colorMode: ColorMode;
+  /** Give each Claude Code or Codex window its own git worktree and branch in a project that is a git repository. */
+  worktrees: boolean;
 };
 
 export type SettingsPublic = Omit<Settings, "compatibleKey"> & { hasKey: boolean };

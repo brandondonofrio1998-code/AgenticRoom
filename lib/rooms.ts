@@ -2,8 +2,47 @@ import type { RoomDoc, RoomMessage } from "@/lib/types";
 
 /** Most of the conversation an agent is shown when it is asked to speak. */
 export const TRANSCRIPT_CHARS = 12000;
-/** Longest single message kept in the shared transcript. */
-export const MESSAGE_CHARS = 6000;
+/** Longest single message kept in the room. Long answers are cut here, with a visible note. */
+export const MESSAGE_CHARS = 60000;
+
+/** Cuts a message to MESSAGE_CHARS and says so in the text, so a cut-off conclusion is never silent. */
+export function clipMessage(text: string): string {
+  const full = text.trim();
+  if (full.length <= MESSAGE_CHARS) return full;
+  return `${full.slice(0, MESSAGE_CHARS)}\n\n[AgenticRoom cut this message here: ${full.length - MESSAGE_CHARS} more characters were left out.]`;
+}
+
+/** True when this agent already spoke after the newest message from the person. */
+export function answeredLatest(messages: RoomMessage[], chatId: string): boolean {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (message.role === "user") return false;
+    if (message.chatId === chatId) return true;
+  }
+  return false;
+}
+
+/**
+ * True when the agent's current session is the one that spoke in this room last. If the window's
+ * session was reset or replaced, the agent no longer remembers the room and needs the whole transcript.
+ */
+export function remembersRoom(messages: RoomMessage[], chatId: string, session: { agent: string; id: string } | undefined, agent: string): boolean {
+  if (!session || session.agent !== agent) return false;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (message.role === "agent" && message.chatId === chatId) return message.session === session.id;
+  }
+  return false;
+}
+
+/** What each tool is allowed to do in a conversation, so an agent does not wait for an approval nobody can give. */
+export function permissionNote(agent: string, canWork: boolean): string {
+  if (!canWork) return "";
+  const how = agent === "claude"
+    ? "Claude Code runs in acceptEdits mode: you can read and edit files in the project, but shell commands that need approval are refused, and nobody can approve them from here."
+    : "Codex runs in a workspace-write sandbox with approvals turned off: you can read and edit files in the project, but anything outside it, or anything needing approval, is refused.";
+  return `${how} If something is refused, say so plainly and tell the person what to run themselves instead of retrying it.`;
+}
 
 export type Speaker = { chatId: string; title: string; account: string };
 
@@ -17,7 +56,7 @@ export function transcriptText(messages: RoomMessage[]): string {
   let out = "";
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const next = out ? `${lines[i]}\n\n${out}` : lines[i];
-    if (next.length > TRANSCRIPT_CHARS && out) return `(earlier messages left out)\n\n${out}`;
+    if (next.length > TRANSCRIPT_CHARS && out) return `(${i + 1} earlier message${i === 0 ? "" : "s"} left out)\n\n${out}`;
     out = next;
   }
   return out;
@@ -48,6 +87,10 @@ export function roomPrompt(input: {
    * session). It then only hears what it missed, because it already remembers what it said itself.
    */
   remembers?: boolean;
+  /** Claude Code or Codex, for the note about what it may do without approval. */
+  agent?: string;
+  /** True when each agent works in its own git worktree, so edits do not collide. */
+  worktree?: boolean;
 }): string {
   const { room, me, others, project } = input;
   const seen = input.remembers ? unseenMessages(room.messages, me.chatId) : { messages: room.messages, spoke: false };
@@ -64,12 +107,15 @@ export function roomPrompt(input: {
     `You are ${me.title} (${me.account}), the same agent the person talks to in your own window, taking part in a conversation called "${room.title}". Also in the room: ${roster}.`,
     where,
     "Reply once, as yourself, to the newest message in the conversation. Be brief and concrete. Build on what the others already said instead of repeating it. Do not start new windows or conversations.",
-    "If a file needs changing, say who will do it. Other agents may be editing the same folder at the same time, so read a file again right before you edit it and keep edits small.",
+    permissionNote(input.agent || "", input.canWork),
+    input.worktree && input.canWork
+      ? "If a file needs changing, say who will do it. You work in your own git worktree on your own branch, so other agents cannot overwrite your edits; commit your work there and say which branch holds it."
+      : "If a file needs changing, say who will do it. Other agents may be editing the same folder at the same time, so read a file again right before you edit it and keep edits small.",
     "",
     delta ? "What was said since you last spoke here (you remember the rest):" : "The conversation so far:",
     "",
     transcriptText(seen.messages),
-  ].join("\n");
+  ].filter((line, index, all) => line !== "" || all[index - 1] !== "").join("\n");
 }
 
 /** A short title for the message an agent window shows for a conversation turn. */

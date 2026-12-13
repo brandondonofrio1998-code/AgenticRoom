@@ -30,6 +30,7 @@ const settings: Settings = {
   updateFeedUrl: "",
   theme: "phosphor",
   colorMode: "system",
+  worktrees: false,
 };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 

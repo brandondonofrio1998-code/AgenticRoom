@@ -6,7 +6,7 @@ import { CliAgentError, isRunning } from "@/lib/agent/cli-run";
 import { isCliAgent } from "@/lib/agent/cli";
 import { jsonError } from "@/lib/http";
 import { sameOrigin } from "@/lib/origin";
-import { MESSAGE_CHARS, roomPrompt, shownTurn, type Speaker } from "@/lib/rooms";
+import { answeredLatest, clipMessage, remembersRoom, roomPrompt, shownTurn, type Speaker } from "@/lib/rooms";
 import type { ChatDoc, RoomDoc } from "@/lib/types";
 import { listChats, listProjects, listRooms, projectRoot, readChat, readRoom, readSettings, readState, removeRoom, writeRoom } from "@/lib/vault";
 
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
       return done();
     }
     if (body.action === "say") {
-      const text = String(body.text || "").trim().slice(0, MESSAGE_CHARS);
+      const text = clipMessage(String(body.text || ""));
       const images = loadImages(body.images);
       if (!text && images.length === 0) throw new Error("Write a message first.");
       room.messages.push({
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
       return done();
     }
     if (body.action === "turn") {
-      await takeTurn(room, String(body.chatId || ""), canvasId);
+      await takeTurn(room, String(body.chatId || ""), canvasId, body.again === true);
       return done();
     }
     throw new Error("Unknown conversation action.");
@@ -108,13 +108,16 @@ function validMembers(input: unknown): string[] {
   return out;
 }
 
-async function takeTurn(room: RoomDoc, chatId: string, canvasId: string): Promise<void> {
+async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: boolean): Promise<void> {
   if (!room.members.includes(chatId)) throw new Error("That agent is not in this conversation.");
   const chat = readChat(chatId);
   if (!chat.agent) throw new Error(`Choose an account for ${chat.title} first.`);
   if (isRunning(chat.id)) throw new CliAgentError(`${chat.title} is still working.`, "busy");
   const latest = [...room.messages].reverse().find((message) => message.role === "user");
   if (!latest) throw new Error("Say something first.");
+  // A second click on the same turn must not buy a second answer. "Another round" asks for one on purpose.
+  if (!again && answeredLatest(room.messages, chat.id)) return;
+  const startedAt = Date.now();
   const chats = listChats();
   const speaker = (item: ChatDoc): Speaker => ({ chatId: item.id, title: item.title, account: accountName(item.agent!) });
   const project = listProjects().find((item) => item.id === (room.projectId || chat.projectId)) || null;
@@ -127,7 +130,10 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string): Promis
     project: project ? { name: project.name, folder: isCliAgent(chat.agent) ? projectRoot(project) : null } : null,
     canWork: isCliAgent(chat.agent),
     // Claude Code and Codex resume the window's own session, so this is the same agent, with its memory.
-    remembers: isCliAgent(chat.agent) && Boolean(chat.session && chat.session.agent === chat.agent),
+    // It must be the very session that spoke here last: a reset or replaced session has forgotten the room.
+    remembers: isCliAgent(chat.agent) && remembersRoom(room.messages, chat.id, chat.session, chat.agent),
+    agent: chat.agent,
+    worktree: readSettings().worktrees,
   });
   if (!isCliAgent(chat.agent) && !isConnected(chat.agent)) {
     throw new NotSignedInError(`${accountName(chat.agent)} is not signed in. Sign in from the agent's window.`);
@@ -141,17 +147,29 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string): Promis
   }
   await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, images, shown: shownTurn(room, latest.text), settings: readSettings() });
   const after = readChat(chat.id);
-  const reply = [...after.messages].reverse().find((message) => message.role === "assistant");
-  const fresh = readRoom(room.id);
+  // Only an answer written during this turn counts; otherwise a failed run would repost the previous one.
+  const reply = [...after.messages].reverse().find((message) => message.role === "assistant" && Date.parse(message.at) >= startedAt - 1000);
+  let fresh: RoomDoc;
+  try {
+    fresh = readRoom(room.id);
+  } catch {
+    // The conversation was deleted while the agent was working. The answer is still in the agent's window.
+    return;
+  }
   fresh.messages.push({
     id: `m-${randomUUID().slice(0, 8)}`,
     role: "agent",
-    text: (reply?.text || "").trim().slice(0, MESSAGE_CHARS) || "(no answer)",
+    text: clipMessage(reply?.text || "") || "(no answer)",
     at: new Date().toISOString(),
     chatId: chat.id,
     title: after.title,
     by: reply?.by || accountName(chat.agent),
     steps: reply?.steps,
+    ...(isCliAgent(chat.agent) && after.session?.agent === chat.agent ? { session: after.session.id } : {}),
   });
-  writeRoom(fresh);
+  try {
+    writeRoom(fresh);
+  } catch {
+    // Deleted between the read and the write; nothing to keep.
+  }
 }

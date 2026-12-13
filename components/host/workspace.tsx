@@ -407,7 +407,7 @@ export function Workspace() {
   }
 
   /** Each member answers in turn. Stop ends the round after the agent that is speaking. */
-  async function runRound(roomId: string, only?: string[]) {
+  async function runRound(roomId: string, only?: string[], again = false) {
     const room = state?.rooms.find((item) => item.id === roomId);
     if (!room) return;
     roomStop.current[roomId] = false;
@@ -423,7 +423,7 @@ export function Workspace() {
             if (roomStop.current[roomId]) break;
             try {
               roomRunning.current[roomId] = true;
-              await roomCall({ action: "turn", roomId, chatId });
+              await roomCall({ action: "turn", roomId, chatId, ...(again ? { again: true } : {}) });
               break;
             } catch (err) {
               const busy = err instanceof RequestError && err.code === "busy";
@@ -669,7 +669,7 @@ export function Workspace() {
           accounts,
           speaking,
           onSay: (roomId, text, images) => void sayInRoom(roomId, text, images),
-          onRound: (roomId) => void runRound(roomId),
+          onRound: (roomId) => void runRound(roomId, undefined, true),
           onMembers: (roomId, members) => void setRoomMembers(roomId, members),
           onProject: (roomId, projectId) => void setRoomProject(roomId, projectId),
           onStop: (roomId) => void stopRoom(roomId),

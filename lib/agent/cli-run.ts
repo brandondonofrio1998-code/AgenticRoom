@@ -6,6 +6,7 @@ import { listProjects, projectRoot, readChat, writeChat } from "@/lib/vault";
 import { prepareMcp, type McpSetup } from "@/lib/connectors/mcp";
 import { isChatBusy } from "@/lib/agent/lock";
 import fs from "fs";
+import { agentWorkdir } from "@/lib/agent/worktree";
 import { copyIntoProject, toRefs, type LoadedImage } from "@/lib/attachments";
 
 /** Thrown for a problem the person can fix, such as a missing sign-in or folder. */
@@ -56,7 +57,7 @@ export function settleOrphans(chats: ChatDoc[]): void {
 }
 
 /** `shown` is what the window displays as the person's message when the agent is sent more than they typed. */
-export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null; images?: LoadedImage[] }): Promise<void> {
+export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null; images?: LoadedImage[]; worktree?: boolean }): Promise<void> {
   const chat = readChat(input.chatId);
   const agent = chat.agent as CliAgent;
   const name = CLI_NAMES[agent];
@@ -76,10 +77,13 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
   const projects = listProjects();
   const wanted = input.projectId === undefined ? chat.projectId : input.projectId;
   const project = projects.find((item) => item.id === wanted) || null;
-  const folder = project ? projectRoot(project) : null;
-  if (!project || !folder || !fs.existsSync(folder)) {
+  const projectFolder = project ? projectRoot(project) : null;
+  if (!project || !projectFolder || !fs.existsSync(projectFolder)) {
     throw new CliAgentError(`${name} works inside a project folder. Add a project, or choose a folder, then try again.`, "no_folder");
   }
+  // With worktrees on, this window works on its own branch in its own folder, so agents do not collide.
+  const workdir = input.worktree ? agentWorkdir(projectFolder, chat.id, chat.title) : null;
+  const folder = workdir?.dir ?? projectFolder;
 
   // Pictures go where the agent can open them: copied into the project, named in the prompt, and for Codex also attached.
   const images = input.images || [];
@@ -94,19 +98,21 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
     prompt = `${prompt}\n\nThe person attached ${imagePaths.length === 1 ? "a picture" : `${imagePaths.length} pictures`}. Open and look at ${imagePaths.length === 1 ? "it" : "them"} before you answer:\n${imagePaths.map((file) => `- ${file}`).join("\n")}`;
   }
 
-  const resume = chat.session && chat.session.agent === agent && validSession(chat.session.id) ? chat.session.id : undefined;
+  // A session only continues in the folder it started in, so moving to or from a worktree starts a fresh one.
+  const resume = chat.session && chat.session.agent === agent && validSession(chat.session.id) && (chat.workdir ?? projectFolder) === folder ? chat.session.id : undefined;
   const now = () => new Date().toISOString();
   const answer: ChatMessage = {
     id: `assistant-${Math.random().toString(36).slice(2, 10)}`,
     role: "assistant",
     text: "",
     at: now(),
-    steps: [],
+    steps: workdir?.branch ? [{ label: "Worktree", detail: `${workdir.branch} in ${folder}` }] : workdir?.note ? [{ label: "No worktree", detail: workdir.note }] : [],
     by: name,
     live: true,
   };
   writeChat({
     ...chat,
+    workdir: folder,
     status: "working",
     messages: [
       ...chat.messages,
@@ -116,7 +122,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
   });
 
   const paragraphs: string[] = [];
-  const steps: Step[] = [];
+  const steps: Step[] = [...answer.steps];
   const keyed = new Map<string, number>();
   let session: string | undefined;
   let finalText = "";

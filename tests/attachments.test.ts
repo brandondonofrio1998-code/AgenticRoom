@@ -22,6 +22,7 @@ const settings: Settings = {
   updateFeedUrl: "",
   theme: "phosphor",
   colorMode: "system",
+  worktrees: false,
 };
 
 // A real 1x1 PNG.
