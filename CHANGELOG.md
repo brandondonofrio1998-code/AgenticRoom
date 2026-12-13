@@ -4,6 +4,9 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 
 ## [Unreleased]
 
+### Changed
+- Pushes to `dev` (and pull requests) now keep the Windows, Mac and Linux installers as a 14-day `test-installers` artifact on the Release workflow run, so `dev` can be installed and tried before it is promoted. Only `main` publishes a release.
+
 ### Added
 - `Release notes` workflow: sets a published release's description from `release-notes/<version>.md` when that file changes on `main`, or on demand from the Actions tab.
 - Settings: "Give each Claude Code and Codex window its own git worktree". In a project that is a git repository, each window works on its own branch (`agenticroom/<name>-<id>`) in a folder next to the repository, so agents no longer edit the same files. Off by default; falls back to the project folder, with a note, when git is not available. A window's session only resumes in the folder it started in.
