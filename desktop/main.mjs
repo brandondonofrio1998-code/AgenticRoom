@@ -7,6 +7,43 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { installFixedVersion, startUpdates } from "./updates.mjs";
 
+// Linux: pick Wayland when the session is one and X11 otherwise, and name the window class so
+// docks and the app menu match the window to AgenticRoom's launcher entry.
+if (process.platform === "linux") {
+  app.commandLine.appendSwitch("ozone-platform-hint", "auto");
+  app.setName("AgenticRoom");
+  if (needsNoSandbox()) app.commandLine.appendSwitch("no-sandbox");
+}
+
+// Chromium's sandbox needs either unprivileged user namespaces or a setuid chrome-sandbox helper.
+// A deb, rpm or pacman install sets the helper up; an AppImage or tar.gz cannot, and some systems
+// (Ubuntu 24.04 and newer, hardened kernels, some containers) switch user namespaces off. In that
+// case the app starts without the sandbox instead of refusing to open.
+function needsNoSandbox() {
+  if (process.env.AGENTICROOM_SANDBOX === "1") return false;
+  if (process.env.AGENTICROOM_NO_SANDBOX === "1") return true;
+  try {
+    const helper = path.join(path.dirname(process.execPath), "chrome-sandbox");
+    const info = fs.statSync(helper);
+    if (info.uid === 0 && (info.mode & 0o4000) !== 0) return false;
+  } catch {
+    // No helper next to the binary.
+  }
+  const read = (file) => {
+    try {
+      return fs.readFileSync(file, "utf8").trim();
+    } catch {
+      return null;
+    }
+  };
+  const clone = read("/proc/sys/kernel/unprivileged_userns_clone");
+  if (clone === "0") return true;
+  if (read("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") === "1") return true;
+  const max = read("/proc/sys/user/max_user_namespaces");
+  if (max === "0") return true;
+  return false;
+}
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const devUrl = process.env.HOST_URL || "";
 let serverProcess = null;

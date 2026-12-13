@@ -121,6 +121,97 @@
         "repo": "AgenticRoom",
         "releaseType": "release"
       }
-    ]
-  }
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "pacman",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "Development",
+      "icon": "public/icon-512.png",
+      "executableName": "agenticroom",
+      "synopsis": "Rooms where AI coding agents work together",
+      "description": "AgenticRoom puts Claude Code, Codex and chat models in windows and rooms on one desk.",
+      "maintainer": "AgenticRoom <noreply@agenticroom.app>",
+      "vendor": "AgenticRoom",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "AgenticRoom",
+          "Keywords": "AI;agents;Claude;Codex;chat;"
+        }
+      },
+      "artifactName": "AgenticRoom-${version}-linux-${arch}.${ext}"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0"
+      ]
+    },
+    "rpm": {
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libXScrnSaver",
+        "libXtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "libuuid"
+      ]
+    },
+    "pacman": {
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libxss",
+        "libxtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "util-linux-libs"
+      ]
+    }
+  },
+  "desktopName": "agenticroom.desktop"
 }
