@@ -1,0 +1,44 @@
+# Keeps a published release's description in step with release-notes/<version>.md.
+# Runs when a notes file changes on main, or by hand (Actions > Release notes > Run workflow).
+name: Release notes
+
+on:
+  push:
+    branches: [main]
+    paths: ["release-notes/*.md"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to update, e.g. 0.5.0 (default: the version in package.json)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set the release description from its notes file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          if [ -n "${INPUT_VERSION:-}" ]; then versions="$INPUT_VERSION"
+          elif [ "$EVENT" = "push" ]; then
+            versions=$(git diff --name-only --diff-filter=AM "$BEFORE" "$SHA" -- 'release-notes/*.md' | sed 's#release-notes/##; s#\.md$##')
+          else versions=$(node -p "require('./package.json').version"); fi
+          for v in $versions; do
+            f="release-notes/$v.md"
+            if [ ! -f "$f" ]; then echo "No $f, skipping"; continue; fi
+            if gh release view "v$v" >/dev/null 2>&1; then
+              gh release edit "v$v" --notes-file "$f"; echo "Updated v$v"
+            else echo "v$v is not released yet, skipping"; fi
+          done
