@@ -5,7 +5,7 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 ## [Unreleased]
 
 ### Changed
-- Pushes to `dev` (and pull requests) now keep the Windows, Mac and Linux installers as a 14-day `test-installers` artifact on the Release workflow run, so `dev` can be installed and tried before it is promoted. Only `main` publishes a release.
+- Pushes to `dev` (and pull requests) now keep the Windows, Mac and Linux installers as a 14-day `test-installers` artifact on the Release workflow run, so `dev` can be installed and tried before it is promoted. The x64 Arch/CachyOS `.pacman` package is also kept alone as `test-linux-x64-pacman` (about 125 MB instead of the whole set). Only `main` publishes a release.
 
 ### Added
 - `Release notes` workflow: sets a published release's description from `release-notes/<version>.md` when that file changes on `main`, or on demand from the Actions tab.
