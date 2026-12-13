@@ -91,7 +91,7 @@ export function CanvasView({
         <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
           <defs>
             <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-              <path d="M0,0 L6,3 L0,6" fill="#1d6b4a" />
+              <path d="M0,0 L6,3 L0,6" fill="var(--primary)" />
             </marker>
           </defs>
           {state.settings.plugins.flows &&
@@ -109,7 +109,7 @@ export function CanvasView({
                   key={edge.id}
                   d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`}
                   fill="none"
-                  stroke="#1d6b4a"
+                  stroke="var(--primary)"
                   strokeWidth="1.5"
                   markerEnd="url(#arrow)"
                 />

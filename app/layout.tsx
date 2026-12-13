@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono, Nunito, Roboto, Share_Tech_Mono } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { NO_FLASH_SCRIPT } from "@/lib/appearance";
 import "./globals.css";
 
 const jetbrains = JetBrains_Mono({
@@ -35,7 +36,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" data-theme="phosphor">
+    <html lang="en" data-theme="phosphor" data-mode="dark" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: NO_FLASH_SCRIPT }} />
+      </head>
       <body className={`${jetbrains.variable} ${shareTech.variable} ${inter.variable} ${nunito.variable} ${roboto.variable} antialiased`}>
         <TooltipProvider>{children}</TooltipProvider>
       </body>

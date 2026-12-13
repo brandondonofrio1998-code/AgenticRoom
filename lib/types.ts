@@ -158,6 +158,10 @@ export const THEME_IDS = [
 ] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
+/** Light, Dark, or follow the computer (System). Layered on whichever theme is picked. */
+export const COLOR_MODES = ["system", "light", "dark"] as const;
+export type ColorMode = (typeof COLOR_MODES)[number];
+
 export type Settings = {
   provider: ProviderId;
   compatibleBaseUrl: string;
@@ -166,6 +170,7 @@ export type Settings = {
   plugins: PluginFlags;
   updateFeedUrl: string;
   theme: ThemeId;
+  colorMode: ColorMode;
 };
 
 export type SettingsPublic = Omit<Settings, "compatibleKey"> & { hasKey: boolean };

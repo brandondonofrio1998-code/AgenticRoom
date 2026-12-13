@@ -1,0 +1,257 @@
+/*
+ * Dark and light variants of the looks' hand-drawn surfaces (gradients, bevels, glass). The
+ * palettes themselves are in modes.css. Everything here is scoped by [data-mode], so a theme in
+ * its own native mode is untouched.
+ */
+
+/* ---------------- Material Expressive, dark: violet tonal surfaces ---------------- */
+html[data-theme="material"][data-mode="dark"] .stage-grid { background: oklch(0.15 0.025 300); }
+html[data-theme="material"][data-mode="dark"] .desk-window {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.5), 0 4px 12px rgb(0 0 0 / 0.35);
+}
+html[data-theme="material"][data-mode="dark"] .desk-window[data-focused="true"] {
+  box-shadow: 0 0 0 2px var(--primary), 0 8px 24px rgb(0 0 0 / 0.5);
+}
+html[data-theme="material"][data-mode="dark"] .desk-window > header { background: oklch(0.27 0.045 300); }
+html[data-theme="material"][data-mode="dark"] .desk-window[data-focused="true"] > header { background: oklch(0.33 0.08 300); }
+html[data-theme="material"][data-mode="dark"] [data-role="topbar"] { background: oklch(0.21 0.03 300); }
+html[data-theme="material"][data-mode="dark"] [data-slot="button"][class*="bg-primary"]:not([class*="bg-primary/"]) {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+}
+html[data-theme="material"][data-mode="dark"] [data-slot="input"],
+html[data-theme="material"][data-mode="dark"] [data-slot="textarea"] {
+  background: oklch(0.15 0.02 300);
+  border-color: oklch(0.45 0.05 300);
+}
+html[data-theme="material"][data-mode="dark"] [data-slot="dialog-overlay"] { background: oklch(0.08 0.02 300 / 0.6); }
+html[data-theme="material"][data-mode="dark"] [data-slot="dialog-content"],
+html[data-theme="material"][data-mode="dark"] [data-slot="sheet-content"] {
+  background: oklch(0.24 0.035 300);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.6);
+}
+html[data-theme="material"][data-mode="dark"] [data-slot="dropdown-menu-content"] {
+  background: oklch(0.26 0.04 300);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
+}
+
+/* ---------------- Liquid Glass, dark: smoked glass over a deep gradient ---------------- */
+html[data-theme="glass"][data-mode="dark"] {
+  --card: oklch(0.3 0.03 260 / 0.55);
+  --popover: oklch(0.25 0.03 260 / 0.85);
+  --secondary: oklch(1 0 0 / 0.1);
+  --muted: oklch(1 0 0 / 0.08);
+  --border: oklch(1 0 0 / 0.16);
+  --input: oklch(1 0 0 / 0.2);
+  --sidebar: oklch(0.2 0.03 260 / 0.5);
+  --sidebar-border: oklch(1 0 0 / 0.14);
+  --accent: oklch(0.76 0.16 256 / 0.22);
+  --sidebar-accent: oklch(0.76 0.16 256 / 0.22);
+}
+html[data-theme="glass"][data-mode="dark"] body {
+  background:
+    radial-gradient(60rem 40rem at 12% 8%, oklch(0.36 0.12 250 / 0.9), transparent 60%),
+    radial-gradient(50rem 36rem at 88% 18%, oklch(0.34 0.13 320 / 0.8), transparent 60%),
+    radial-gradient(56rem 44rem at 70% 95%, oklch(0.32 0.1 60 / 0.6), transparent 60%),
+    radial-gradient(44rem 36rem at 8% 92%, oklch(0.3 0.1 190 / 0.7), transparent 60%),
+    oklch(0.17 0.025 260);
+  background-attachment: fixed;
+}
+html[data-theme="glass"][data-mode="dark"] .desk-window {
+  border-color: oklch(1 0 0 / 0.16);
+  background: oklch(0.25 0.03 260 / 0.55);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14), 0 14px 40px oklch(0 0 0 / 0.5);
+}
+html[data-theme="glass"][data-mode="dark"] .desk-window[data-focused="true"] {
+  background: oklch(0.3 0.035 260 / 0.65);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.2), 0 0 0 1.5px oklch(0.76 0.16 256 / 0.7), 0 20px 56px oklch(0 0 0 / 0.55);
+}
+html[data-theme="glass"][data-mode="dark"] .desk-window > header { background: oklch(1 0 0 / 0.06); border-bottom-color: oklch(1 0 0 / 0.12); }
+html[data-theme="glass"][data-mode="dark"] [data-role="topbar"],
+html[data-theme="glass"][data-mode="dark"] [data-role="sidebar"] { background: oklch(0.2 0.03 260 / 0.5); border-color: oklch(1 0 0 / 0.12); }
+html[data-theme="glass"][data-mode="dark"] [data-slot="input"],
+html[data-theme="glass"][data-mode="dark"] [data-slot="textarea"] { background: oklch(0 0 0 / 0.25); box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.3); }
+html[data-theme="glass"][data-mode="dark"] [data-slot="dialog-overlay"] { background: oklch(0 0 0 / 0.45); }
+html[data-theme="glass"][data-mode="dark"] [data-slot="dialog-content"],
+html[data-theme="glass"][data-mode="dark"] [data-slot="dropdown-menu-content"],
+html[data-theme="glass"][data-mode="dark"] [data-slot="sheet-content"] {
+  border-color: oklch(1 0 0 / 0.16);
+  background: oklch(0.24 0.03 260 / 0.82);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12), 0 24px 70px oklch(0 0 0 / 0.6);
+}
+
+/* ---------------- Aero, dark: night-blue glass ---------------- */
+html[data-theme="aero"][data-mode="dark"] .stage-grid {
+  background:
+    radial-gradient(60% 70% at 25% 20%, oklch(0.38 0.1 225 / 0.9), transparent 70%),
+    radial-gradient(50% 60% at 80% 80%, oklch(0.3 0.12 265 / 0.8), transparent 70%),
+    linear-gradient(135deg, oklch(0.26 0.08 240), oklch(0.18 0.08 265));
+}
+html[data-theme="aero"][data-mode="dark"] .desk-window {
+  border-color: oklch(0.08 0.03 245 / 0.8);
+  background: linear-gradient(oklch(0.34 0.06 235 / 0.85), oklch(0.28 0.07 240 / 0.85));
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.18), 0 6px 20px oklch(0 0 0 / 0.6);
+}
+html[data-theme="aero"][data-mode="dark"] .desk-window[data-focused="false"] {
+  background: linear-gradient(oklch(0.28 0.03 240 / 0.85), oklch(0.24 0.035 240 / 0.85));
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.12), 0 3px 10px oklch(0 0 0 / 0.45);
+}
+html[data-theme="aero"][data-mode="dark"] .desk-window > header,
+html[data-theme="aero"][data-mode="dark"] .desk-window > header .font-heading { color: oklch(0.96 0.01 240); text-shadow: 0 0 0.5rem oklch(0.5 0.12 235); }
+html[data-theme="aero"][data-mode="dark"] .desk-window > div.flex-1 { border-color: oklch(0.1 0.03 245 / 0.8); }
+html[data-theme="aero"][data-mode="dark"] .desk-window > header > [data-slot="button"] {
+  border-color: oklch(0.1 0.03 245 / 0.9);
+  background: linear-gradient(oklch(0.5 0.05 235 / 0.9), oklch(0.32 0.06 240 / 0.9));
+  color: oklch(0.96 0.01 240);
+}
+html[data-theme="aero"][data-mode="dark"] .desk-window > header > [data-slot="button"]:last-of-type { color: #fff; background: linear-gradient(oklch(0.6 0.17 28), oklch(0.42 0.2 27) 55%, oklch(0.5 0.19 30)); }
+html[data-theme="aero"][data-mode="dark"] [data-role="topbar"] { background: linear-gradient(oklch(0.3 0.04 240), oklch(0.23 0.04 242)); border-bottom-color: oklch(0.1 0.03 245); }
+html[data-theme="aero"][data-mode="dark"] [data-role="sidebar"] { background: linear-gradient(90deg, oklch(0.24 0.035 240), oklch(0.21 0.04 242)); }
+html[data-theme="aero"][data-mode="dark"] [data-slot="button"][class*="border-border"],
+html[data-theme="aero"][data-mode="dark"] [data-slot="button"][class*="bg-secondary"] {
+  background: linear-gradient(oklch(0.42 0.03 240), oklch(0.34 0.03 240) 48%, oklch(0.28 0.035 240) 52%, oklch(0.33 0.03 240));
+  border-color: oklch(0.1 0.03 245);
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.14);
+  color: oklch(0.96 0.01 240);
+}
+html[data-theme="aero"][data-mode="dark"] [data-slot="input"],
+html[data-theme="aero"][data-mode="dark"] [data-slot="textarea"] { background: oklch(0.16 0.02 245); border-color: oklch(0.45 0.04 240); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5); }
+html[data-theme="aero"][data-mode="dark"] [data-slot="dialog-overlay"] { background: oklch(0.05 0.03 250 / 0.55); }
+html[data-theme="aero"][data-mode="dark"] [data-slot="dialog-content"],
+html[data-theme="aero"][data-mode="dark"] [data-slot="sheet-content"] {
+  border-color: oklch(0.08 0.03 245 / 0.9);
+  background: linear-gradient(oklch(0.34 0.06 235), oklch(0.27 0.07 240));
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.16), 0 10px 40px rgb(0 0 0 / 0.7);
+}
+html[data-theme="aero"][data-mode="dark"] [data-slot="dialog-content"] > *,
+html[data-theme="aero"][data-mode="dark"] [data-slot="sheet-content"] > * { color: oklch(0.95 0.01 240); }
+html[data-theme="aero"][data-mode="dark"] [data-slot="dropdown-menu-content"] { background: oklch(0.25 0.035 240); border-color: oklch(0.1 0.03 245); box-shadow: 2px 3px 8px rgb(0 0 0 / 0.6); }
+
+/* ---------------- Handheld, dark: slate shell, same cyan ---------------- */
+html[data-theme="handheld"][data-mode="dark"] .stage-grid {
+  background-color: oklch(0.2 0.015 230);
+  background-image:
+    radial-gradient(circle at center, oklch(1 0 0 / 0.07) 0 3px, transparent 3.5px),
+    radial-gradient(circle at center, oklch(0 0 0 / 0.25) 0 2px, transparent 2.5px);
+}
+html[data-theme="handheld"][data-mode="dark"] .desk-window {
+  border-color: oklch(0.36 0.02 230);
+  box-shadow: 0 3px 0 oklch(0.14 0.02 230), 0 8px 14px rgb(0 0 0 / 0.4);
+}
+html[data-theme="handheld"][data-mode="dark"] .desk-window[data-focused="true"] { border-color: oklch(0.7 0.12 225); box-shadow: 0 3px 0 oklch(0.4 0.1 228), 0 10px 18px rgb(0 0 0 / 0.5); }
+html[data-theme="handheld"][data-mode="dark"] .desk-window > header { background: linear-gradient(oklch(0.32 0.015 230), oklch(0.27 0.015 230)); border-bottom-color: oklch(0.2 0.015 230); }
+html[data-theme="handheld"][data-mode="dark"] .desk-window[data-focused="true"] > header { background: linear-gradient(oklch(0.55 0.11 220), oklch(0.44 0.12 228)); border-bottom-color: oklch(0.35 0.1 230); }
+html[data-theme="handheld"][data-mode="dark"] [data-role="topbar"] { background: linear-gradient(oklch(0.27 0.012 230), oklch(0.23 0.012 230)); border-bottom-color: oklch(0.17 0.012 230); }
+html[data-theme="handheld"][data-mode="dark"] [data-slot="button"][class*="border-border"],
+html[data-theme="handheld"][data-mode="dark"] [data-slot="button"][class*="bg-secondary"] {
+  background: linear-gradient(oklch(0.36 0.012 230), oklch(0.3 0.012 230));
+  border-color: oklch(0.42 0.02 230);
+  box-shadow: 0 2px 0 oklch(0.15 0.02 230);
+}
+html[data-theme="handheld"][data-mode="dark"] [data-slot="button"][class*="bg-primary"]:not([class*="bg-primary/"]) {
+  background: linear-gradient(oklch(0.72 0.12 220), oklch(0.6 0.13 228));
+  border-color: oklch(0.45 0.12 230);
+  box-shadow: 0 2px 0 oklch(0.4 0.12 230);
+  color: oklch(0.15 0.03 230);
+}
+html[data-theme="handheld"][data-mode="dark"] [data-slot="input"],
+html[data-theme="handheld"][data-mode="dark"] [data-slot="textarea"] { background: oklch(0.17 0.012 230); border-color: oklch(0.42 0.02 230); box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.4); }
+html[data-theme="handheld"][data-mode="dark"] [data-slot="dialog-overlay"] { background: oklch(0.05 0.02 240 / 0.6); }
+html[data-theme="handheld"][data-mode="dark"] [data-slot="dialog-content"],
+html[data-theme="handheld"][data-mode="dark"] [data-slot="sheet-content"] { border-color: oklch(0.7 0.12 225); box-shadow: 0 5px 0 oklch(0.4 0.1 228), 0 18px 40px rgb(0 0 0 / 0.6); }
+html[data-theme="handheld"][data-mode="dark"] [data-slot="dropdown-menu-content"] { border-color: oklch(0.4 0.02 230); box-shadow: 0 3px 0 oklch(0.15 0.02 230), 0 10px 20px rgb(0 0 0 / 0.5); }
+
+/* ---------------- Classic 95, dark: charcoal bevels, same navy bars ---------------- */
+html[data-theme="classic"][data-mode="dark"] {
+  --background: oklch(0.32 0 0);
+  --card: oklch(0.32 0 0);
+  --sidebar: oklch(0.32 0 0);
+  --foreground: oklch(0.96 0 0);
+  --card-foreground: oklch(0.96 0 0);
+  --muted-foreground: oklch(0.78 0 0);
+  --primary: oklch(0.82 0.1 250);
+  --primary-foreground: oklch(0.12 0 0);
+  --accent: oklch(0.3 0.15 265);
+  --accent-foreground: oklch(1 0 0);
+  --bevel-out: inset -1px -1px #0a0a0a, inset 1px 1px #6a6a6a, inset -2px -2px #1f1f1f, inset 2px 2px #4a4a4a;
+  --bevel-in: inset -1px -1px #6a6a6a, inset 1px 1px #0a0a0a, inset -2px -2px #4a4a4a, inset 2px 2px #1f1f1f;
+}
+html[data-theme="classic"][data-mode="dark"] .stage-grid { background: #0b3d3d; }
+html[data-theme="classic"][data-mode="dark"] .desk-window > header { background: linear-gradient(90deg, #4a4a4a, #6a6a6a); }
+html[data-theme="classic"][data-mode="dark"] .desk-window[data-focused="true"] > header { background: linear-gradient(90deg, #000060, #0b5fa0); }
+html[data-theme="classic"][data-mode="dark"] .desk-window > header [data-slot="button"],
+html[data-theme="classic"][data-mode="dark"] [data-slot="button"]:not(.desk-window > header > *),
+html[data-theme="classic"][data-mode="dark"] [data-slot="button"][class*="bg-primary"]:not([class*="bg-primary/"]) {
+  background: oklch(0.32 0 0);
+  color: oklch(0.96 0 0);
+}
+html[data-theme="classic"][data-mode="dark"] [data-slot="button"][class*="hover:bg-muted"]:not([class*="border-border"]):not(.desk-window > header > *) { background: transparent; }
+html[data-theme="classic"][data-mode="dark"] [data-role="topbar"] { box-shadow: inset 0 -1px #0a0a0a, inset 0 1px #6a6a6a; }
+html[data-theme="classic"][data-mode="dark"] [data-role="sidebar"] { box-shadow: inset -1px 0 #0a0a0a, inset -2px 0 #000; }
+html[data-theme="classic"][data-mode="dark"] [data-slot="input"],
+html[data-theme="classic"][data-mode="dark"] [data-slot="textarea"] { background: #121212; color: #f2f2f2; }
+html[data-theme="classic"][data-mode="dark"] [data-slot="dialog-content"],
+html[data-theme="classic"][data-mode="dark"] [data-slot="sheet-content"],
+html[data-theme="classic"][data-mode="dark"] [data-slot="dropdown-menu-content"] { background: oklch(0.32 0 0); }
+html[data-theme="classic"][data-mode="dark"] * { scrollbar-color: #4a4a4a #1c1c1c; }
+html[data-theme="classic"][data-mode="dark"] [data-slot="dropdown-menu-item"][data-highlighted] { background: #000080; color: #fff; }
+
+/* ---------------- Yosemite, dark: graphite chrome, blue highlight ---------------- */
+html[data-theme="yosemite"][data-mode="dark"] .stage-grid {
+  background:
+    radial-gradient(70% 40% at 50% 100%, oklch(0.4 0.1 40 / 0.6), transparent 70%),
+    linear-gradient(oklch(0.25 0.07 280), oklch(0.3 0.08 330) 55%, oklch(0.36 0.07 45));
+}
+html[data-theme="yosemite"][data-mode="dark"] .desk-window { border-color: oklch(0.1 0 0 / 0.7); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.5), 0 10px 28px rgb(0 0 0 / 0.55); }
+html[data-theme="yosemite"][data-mode="dark"] .desk-window > header { background: linear-gradient(oklch(0.34 0.004 250), oklch(0.28 0.004 250)); border-bottom-color: oklch(0.15 0.004 250); }
+html[data-theme="yosemite"][data-mode="dark"] .desk-window[data-focused="false"] > header { background: linear-gradient(oklch(0.27 0.003 250), oklch(0.24 0.003 250)); }
+html[data-theme="yosemite"][data-mode="dark"] .desk-window[data-focused="false"] > header > [data-slot="button"] { background: oklch(0.4 0.003 250); }
+html[data-theme="yosemite"][data-mode="dark"] .desk-window > header .font-heading { color: oklch(0.9 0.003 250); }
+html[data-theme="yosemite"][data-mode="dark"] [data-role="topbar"] { background: linear-gradient(oklch(0.28 0.003 250), oklch(0.24 0.003 250)); border-bottom-color: oklch(0.15 0.004 250); }
+html[data-theme="yosemite"][data-mode="dark"] [data-slot="button"][class*="border-border"],
+html[data-theme="yosemite"][data-mode="dark"] [data-slot="button"][class*="bg-secondary"] {
+  background: linear-gradient(oklch(0.4 0.003 250), oklch(0.34 0.003 250));
+  border-color: oklch(0.15 0.003 250);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.3);
+  color: oklch(0.94 0.003 250);
+}
+html[data-theme="yosemite"][data-mode="dark"] [data-slot="input"],
+html[data-theme="yosemite"][data-mode="dark"] [data-slot="textarea"] { background: oklch(0.16 0.003 250); border-color: oklch(0.4 0.004 250); box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.4); }
+html[data-theme="yosemite"][data-mode="dark"] [data-slot="dialog-overlay"] { background: oklch(0.05 0.01 250 / 0.55); }
+html[data-theme="yosemite"][data-mode="dark"] [data-slot="dialog-content"],
+html[data-theme="yosemite"][data-mode="dark"] [data-slot="sheet-content"] { border-color: oklch(0.1 0 0 / 0.7); background: oklch(0.26 0.003 250); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.5), 0 22px 60px rgb(0 0 0 / 0.65); }
+html[data-theme="yosemite"][data-mode="dark"] [data-slot="dropdown-menu-content"] { background: oklch(0.27 0.003 250 / 0.9); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.5), 0 10px 30px rgb(0 0 0 / 0.5); }
+
+/* ---------------- Tiling, light: pale lavender tiles, same gradient borders ---------------- */
+html[data-theme="tiling"][data-mode="light"] .stage-grid {
+  background:
+    radial-gradient(40rem 30rem at 15% 10%, oklch(0.88 0.06 300 / 0.7), transparent 70%),
+    radial-gradient(40rem 30rem at 90% 90%, oklch(0.9 0.05 220 / 0.7), transparent 70%),
+    oklch(0.95 0.012 285);
+}
+html[data-theme="tiling"][data-mode="light"] .desk-window {
+  background:
+    linear-gradient(var(--card), var(--card)) padding-box,
+    linear-gradient(oklch(0.82 0.03 285), oklch(0.82 0.03 285)) border-box;
+  box-shadow: 0 6px 20px rgb(60 40 100 / 0.15);
+}
+html[data-theme="tiling"][data-mode="light"] .desk-window[data-focused="true"] {
+  background:
+    linear-gradient(var(--card), var(--card)) padding-box,
+    linear-gradient(45deg, #33ccff, #00ff99) border-box;
+  box-shadow: 0 0 18px rgb(51 204 255 / 0.25), 0 6px 20px rgb(60 40 100 / 0.2);
+}
+html[data-theme="tiling"][data-mode="light"] .desk-window > header { border-bottom-color: oklch(0.86 0.02 285); }
+html[data-theme="tiling"][data-mode="light"] .desk-window[data-focused="true"] > header .font-heading { color: oklch(0.4 0.1 230); }
+html[data-theme="tiling"][data-mode="light"] [data-role="topbar"] { border-color: oklch(0.86 0.02 285); background: oklch(0.98 0.008 285 / 0.9); box-shadow: 0 4px 14px rgb(60 40 100 / 0.1); }
+html[data-theme="tiling"][data-mode="light"] [data-role="sidebar"] { border-color: oklch(0.86 0.02 285); }
+html[data-theme="tiling"][data-mode="light"] [data-slot="input"],
+html[data-theme="tiling"][data-mode="light"] [data-slot="textarea"] { background: oklch(1 0 0); }
+html[data-theme="tiling"][data-mode="light"] [data-slot="dialog-overlay"] { background: oklch(0.3 0.03 285 / 0.35); }
+html[data-theme="tiling"][data-mode="light"] [data-slot="dialog-content"],
+html[data-theme="tiling"][data-mode="light"] [data-slot="sheet-content"] {
+  background:
+    linear-gradient(oklch(0.98 0.008 285 / 0.98), oklch(0.98 0.008 285 / 0.98)) padding-box,
+    linear-gradient(45deg, #33ccff, #00ff99) border-box;
+  box-shadow: 0 0 30px rgb(51 204 255 / 0.2), 0 20px 50px rgb(60 40 100 / 0.3);
+}
+html[data-theme="tiling"][data-mode="light"] [data-slot="dropdown-menu-content"] { border-color: oklch(0.84 0.03 285); box-shadow: 0 10px 30px rgb(60 40 100 / 0.2); }

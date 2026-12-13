@@ -24,6 +24,7 @@ const settings: Settings = {
   plugins: { notes: true, terminal: true, web: true, flows: true, cards: true },
   updateFeedUrl: "",
   theme: "phosphor",
+  colorMode: "system",
 };
 const HOST = "127.0.0.1:3847";
 

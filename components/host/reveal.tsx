@@ -9,6 +9,8 @@ type Bridge = {
   showInFolder?: (fullPath: string) => Promise<boolean>;
   openFile?: (fullPath: string) => Promise<boolean>;
   pathForFile?: (file: File) => string;
+  /** Tells the desktop shell the mode and background color so its frame matches the page. */
+  setAppearance?: (appearance: { mode: string; background: string }) => Promise<boolean>;
 };
 
 export function bridge(): Bridge | undefined {

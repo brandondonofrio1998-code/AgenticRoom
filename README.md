@@ -76,6 +76,12 @@ npm run pack:desktop
 
 That writes `dist/AgenticRoom-Setup-<version>.exe` with `latest.yml`, plus `dist/AgenticRoom-<version>-mac-apple-silicon.dmg` and `dist/AgenticRoom-<version>-mac-intel.dmg`. Linux builds are `AgenticRoom-<version>-linux-<cpu>.<ext>` for x64 and arm64 in five formats: `.AppImage` (any distro), `.deb` (Debian, Ubuntu, Mint, Pop!_OS), `.rpm` (Fedora, openSUSE, RHEL), `.pacman` (Arch, CachyOS, Manjaro, EndeavourOS: `sudo pacman -U <file>`) and `.tar.gz` (unpack anywhere and run `agenticroom`). They need glibc 2.31 or newer (Ubuntu 20.04, Debian 11, Fedora 32 and later, current Arch) and a kernel with the usual desktop features; Wayland and X11 both work. If the system blocks Chromium's sandbox (some Ubuntu 24.04 setups, containers, hardened kernels), the AppImage and tar.gz stop at startup with a message that says how to fix it (allow user namespaces, or make `chrome-sandbox` setuid). To run without the sandbox anyway, start with `AGENTICROOM_NO_SANDBOX=1` or `--no-sandbox`; that is less safe. They are unsigned. On Windows, the system may ask you to confirm the publisher. On a Mac, open the disk image and drag AgenticRoom into Applications. The first launch is blocked because Apple has not notarized it: choose Done, then open System Settings → Privacy & Security, scroll to Security, and click Open Anyway next to AgenticRoom. The app keeps its vault in the AgenticRoom application-data folder on that computer and starts its own local server. No separate terminal is required.
 
+#### Building on Windows
+
+On Windows, `npm run pack:desktop` builds only the Windows installer (`dist/AgenticRoom-Setup-<version>.exe`) and fetches only the Windows copy of Node.js. A Mac or Linux computer, or CI, builds every target; add `--all` (`node scripts/pack-desktop.mjs --all`) to force that anywhere. It works from PowerShell, Command Prompt, Git Bash, and MSYS2.
+
+If PowerShell says `npm.ps1 cannot be loaded because running scripts is disabled`, either run `npm.cmd` instead of `npm` (for example `npm.cmd test`), or allow local scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
 ### Updates
 
 The installed app checks [GitHub Releases](https://github.com/brandondonofrio1998-code/AgenticRoom/releases) when it opens and every six hours.
