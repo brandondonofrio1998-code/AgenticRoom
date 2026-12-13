@@ -1,5 +1,12 @@
 /** One answer at a time per chat: an overlapping request would write over the other's messages. */
-const held = new Set<string>();
+// Next may load this file once per route; every route has to see the same set.
+const shared = globalThis as { __agenticRoomHeld?: Set<string> };
+const held = (shared.__agenticRoomHeld ??= new Set<string>());
+
+/** True while any worker (CLI agent or model server) is answering in this window. */
+export function isChatBusy(chatId: string): boolean {
+  return held.has(chatId);
+}
 
 export class ChatBusyError extends Error {}
 

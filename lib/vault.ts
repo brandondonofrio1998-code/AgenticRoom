@@ -298,6 +298,7 @@ export function projectRoot(project: ProjectDoc): string {
 
 const SKIPPED_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", "out", "target", "__pycache__", ".venv", "venv"]);
 const MAX_LISTED_FILES = 400;
+const MAX_VISITED_DIRS = 2000;
 
 export function projectFiles(project: ProjectDoc): ProjectFile[] {
   const folder = projectRoot(project);
@@ -306,7 +307,7 @@ export function projectFiles(project: ProjectDoc): ProjectFile[] {
   walk(folder, folder, (relative) => {
     if (!project.path && relative === "project.json") return;
     files.push({ projectId: project.id, path: relative, name: relative });
-  }, { depth: 0, max: MAX_LISTED_FILES, count: { value: 0 } });
+  }, { depth: 0, max: MAX_LISTED_FILES, count: { value: 0 }, dirs: { value: 0 } });
   return files.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -454,7 +455,7 @@ function walk(
   dir: string,
   root: string,
   visit: (relative: string) => void,
-  limits: { depth: number; max: number; count: { value: number } },
+  limits: { depth: number; max: number; count: { value: number }; dirs: { value: number } },
 ): void {
   let entries: fs.Dirent[];
   try {
@@ -468,9 +469,15 @@ function walk(
     const absolute = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (limits.depth >= 6 || SKIPPED_DIRS.has(entry.name) || entry.name.startsWith(".")) continue;
+      // Every folder visited counts toward a budget, so a tree of empty folders cannot make the scan run on.
+      if (limits.dirs.value >= MAX_VISITED_DIRS) return;
+      limits.dirs.value += 1;
       walk(absolute, root, visit, { ...limits, depth: limits.depth + 1 });
-      // An empty folder would otherwise be invisible, so a new folder shows up as "name/".
-      if (isEmptyDir(absolute)) visit(`${path.relative(root, absolute).replace(/\\/g, "/")}/`);
+      // An empty folder would otherwise be invisible, so a new folder shows up as "name/". It counts like a file.
+      if (limits.count.value < limits.max && isEmptyDir(absolute)) {
+        limits.count.value += 1;
+        visit(`${path.relative(root, absolute).replace(/\\/g, "/")}/`);
+      }
       continue;
     }
     if (!entry.isFile()) continue;

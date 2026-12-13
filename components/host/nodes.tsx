@@ -84,7 +84,7 @@ export function NodeBody({
     );
   }
   if (node.kind === "web") {
-    const src = node.url?.startsWith("/api/preview")
+    const src = node.url?.startsWith("/api/preview") || node.url?.startsWith("/api/site/")
       ? `${node.url}${node.url.includes("?") ? "&" : "?"}v=${previewNonce}`
       : node.url;
     if (!src) return <Off label="This web card has no address." />;

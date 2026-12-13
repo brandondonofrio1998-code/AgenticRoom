@@ -1,5 +1,6 @@
 "use client";
 
+import { sitePath } from "@/lib/site-path";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FolderPlus,
@@ -142,8 +143,16 @@ export function Workspace() {
   useEffect(() => {
     if (!anyWorking) return;
     const canvasId = state?.canvas.id;
+    // A slow reply must not be followed by more requests piling up behind it.
+    let inFlight = false;
     const timer = window.setInterval(() => {
-      load(canvasId).catch(() => undefined);
+      if (inFlight) return;
+      inFlight = true;
+      load(canvasId)
+        .catch(() => undefined)
+        .finally(() => {
+          inFlight = false;
+        });
     }, 900);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1306,7 +1315,7 @@ function PaneBody({
       {preview && (
         <iframe
           title={`${project.name} preview`}
-          src={`/api/preview?project=${project.id}&file=site/index.html&v=${previewNonce}`}
+          src={`${sitePath(project.id, "site/index.html")}?v=${previewNonce}`}
           sandbox="allow-scripts"
           className="min-h-0 w-full flex-1 bg-white"
         />

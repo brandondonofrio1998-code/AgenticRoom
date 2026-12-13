@@ -1,3 +1,4 @@
+import { sitePath } from "@/lib/site-path";
 import { randomUUID } from "crypto";
 import { isAgent } from "@/lib/accounts/secrets";
 import { jsonError } from "@/lib/http";
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
     const canvasId = String(body.canvasId || "");
     const kind = String(body.kind || "chat");
     const projects = listProjects();
-    const project = projects.find((item) => item.id === body.projectId) || projects[0];
+    const project = body.projectId === undefined ? projects[0] : projects.find((item) => item.id === body.projectId);
     if (!project && (kind === "terminal" || kind === "web")) throw new Error("Add a project before placing that.");
 
     if (kind === "edge") {
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
     } else if (kind === "web") {
       const url = body.url
         ? String(body.url)
-        : `/api/preview?project=${project?.id}&file=site/index.html`;
+        : sitePath(String(project?.id), "site/index.html");
       if (body.url && !/^https:\/\//.test(url)) {
         throw new Error("Web cards open https pages, or the project preview.");
       }
