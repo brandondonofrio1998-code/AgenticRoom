@@ -6,7 +6,7 @@ import { listenForCallback, pkceChallenge, postForm, publicFailure, randomToken,
 import { presentAccounts } from "@/lib/accounts/present";
 import { readAccounts, writeAccounts, type AccountFile, type KeySecret, type TokenSecret } from "@/lib/accounts/secrets";
 import type { LoadedImage } from "@/lib/attachments";
-import { buildEndpoint, discoverLocal, endpointReply, probeEndpoint, type EndpointInput, type Found } from "@/lib/accounts/endpoints";
+import { buildEndpoint, discoverLocal, freshEndpointId, endpointReply, probeEndpoint, type EndpointInput, type Found } from "@/lib/accounts/endpoints";
 import type { AccountPublic, AgentId, BuiltinAgentId, UsageView } from "@/lib/types";
 
 const NAMES: Record<BuiltinAgentId, string> = {
@@ -540,7 +540,15 @@ async function freshToken(file: AccountFile, provider: "chatgpt" | "grok"): Prom
   secret.accessToken = String(token.access_token || secret.accessToken);
   if (token.refresh_token) secret.refreshToken = String(token.refresh_token);
   secret.expiresAt = Date.now() + Number(token.expires_in || 3600) * 1000;
-  writeAccounts(file);
+  // Save onto the current file, and only if the account is still signed in: signing out meanwhile must stick.
+  const current = readAccounts();
+  const saved = provider === "chatgpt" ? current.chatgpt : current.grok;
+  if (saved) {
+    saved.accessToken = secret.accessToken;
+    saved.refreshToken = secret.refreshToken;
+    saved.expiresAt = secret.expiresAt;
+    writeAccounts(current);
+  }
   return secret.accessToken;
 }
 
@@ -565,8 +573,11 @@ async function chatGptReply(file: AccountFile, token: string, secret: TokenSecre
     signal: AbortSignal.timeout(45000),
   });
   if (response.status === 429) {
-    if (file.chatgpt) file.chatgpt.limitReached = true;
-    writeAccounts(file);
+    const current = readAccounts();
+    if (current.chatgpt) {
+      current.chatgpt.limitReached = true;
+      writeAccounts(current);
+    }
     usageCache.at = 0;
     throw new Error("ChatGPT limit reached. The reset time stays in ChatGPT settings.");
   }
@@ -660,13 +671,19 @@ export async function scanLocalServers(): Promise<Found[]> {
 }
 
 export async function addEndpoint(input: EndpointInput): Promise<AgentId> {
+  const before = readAccounts();
+  if (before.endpoints.length >= 12) throw new Error("That is plenty of servers. Remove one before adding another.");
+  const baseUrl = input.baseUrl.trim();
+  if (baseUrl && before.endpoints.find((item) => item.baseUrl === baseUrl)) throw new Error("That server is already in the list.");
+  let endpoint = await buildEndpoint(input, before.endpoints.map((item) => item.id));
+  // The probe took a while. Read the file again so nothing changed meanwhile is written over.
   const file = readAccounts();
   if (file.endpoints.length >= 12) throw new Error("That is plenty of servers. Remove one before adding another.");
-  const baseUrl = input.baseUrl.trim();
-  const duplicate = baseUrl && file.endpoints.find((item) => item.baseUrl === baseUrl);
-  const endpoint = await buildEndpoint(input, file.endpoints.map((item) => item.id));
-  if (duplicate || file.endpoints.some((item) => item.baseUrl === endpoint.baseUrl && item.apiKey === endpoint.apiKey)) {
+  if (file.endpoints.some((item) => item.baseUrl === endpoint.baseUrl && item.apiKey === endpoint.apiKey)) {
     throw new Error("That server is already in the list.");
+  }
+  if (file.endpoints.some((item) => item.id === endpoint.id)) {
+    endpoint = { ...endpoint, id: freshEndpointId(endpoint.name, file.endpoints.map((item) => item.id)) };
   }
   file.endpoints.push(endpoint);
   writeAccounts(file);
@@ -676,18 +693,31 @@ export async function addEndpoint(input: EndpointInput): Promise<AgentId> {
 
 /** Asks a saved server for its models again, after the person pulled or loaded a new one. */
 export async function refreshEndpoint(id: AgentId, apiKey?: string): Promise<void> {
+  const start = readAccounts().endpoints.find((item) => item.id === id);
+  if (!start) throw new Error("That model server was removed.");
+  const key = apiKey !== undefined && apiKey.trim() ? apiKey.trim().slice(0, 400) : start.apiKey;
+  let probe: Awaited<ReturnType<typeof probeEndpoint>> | null = null;
+  let failure = "";
+  try {
+    probe = await probeEndpoint(start.baseUrl, key);
+  } catch (error) {
+    failure = error instanceof Error ? error.message : "Could not reach that server.";
+  }
+  // Read the file again now: the server may have been removed or another account changed while we waited.
   const file = readAccounts();
   const endpoint = file.endpoints.find((item) => item.id === id);
-  if (!endpoint) throw new Error("That model server was removed.");
-  if (apiKey !== undefined && apiKey.trim()) endpoint.apiKey = apiKey.trim().slice(0, 400);
-  try {
-    const probe = await probeEndpoint(endpoint.baseUrl, endpoint.apiKey);
+  if (!endpoint) {
+    errors.delete(id);
+    return;
+  }
+  if (apiKey !== undefined && apiKey.trim()) endpoint.apiKey = key;
+  if (probe) {
     endpoint.models = probe.models;
     endpoint.vision = probe.vision;
     if (!endpoint.model || !probe.models.some((item) => item.id === endpoint.model)) endpoint.model = probe.models[0]?.id || null;
     errors.delete(id);
-  } catch (error) {
-    errors.set(id, error instanceof Error ? error.message : "Could not reach that server.");
+  } else {
+    errors.set(id, failure);
   }
   writeAccounts(file);
 }

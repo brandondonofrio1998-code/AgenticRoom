@@ -1,7 +1,8 @@
 name: Delete merged branch
 
-# Removes a pull request's head branch once the PR is merged, so claude/project-thread-*
-# branches don't pile up. Equivalent to GitHub's "Automatically delete head branches" setting.
+# Removes a pull request's head branch once the PR is merged, so claude/* working branches
+# don't pile up. It only ever touches claude/* branches: dev and main are long-lived and are
+# never deleted, even when a dev -> main promotion PR merges.
 on:
   pull_request:
     types: [closed]
@@ -14,7 +15,9 @@ jobs:
     if: >-
       github.event.pull_request.merged == true &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref != github.event.repository.default_branch
+      github.event.pull_request.head.ref != github.event.repository.default_branch &&
+      github.event.pull_request.head.ref != 'dev' &&
+      startsWith(github.event.pull_request.head.ref, 'claude/')
     runs-on: ubuntu-latest
     steps:
       - name: Delete head branch
@@ -25,4 +28,12 @@ jobs:
           # Skip if another open PR is stacked on this branch.
           open=$(gh api "repos/${{ github.repository }}/pulls?state=open&base=$BRANCH" --jq length)
           if [ "$open" != "0" ]; then echo "Open PRs target $BRANCH; keeping it."; exit 0; fi
-          gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH" || true
+          case "$BRANCH" in
+            claude/*) ;;
+            *) echo "Refusing to delete $BRANCH: only claude/* branches are removed."; exit 1 ;;
+          esac
+          # Fail visibly, except when the branch is already gone (GitHub's own auto-delete may have run first).
+          if ! out=$(gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH" 2>&1); then
+            if echo "$out" | grep -qi "Reference does not exist"; then echo "$BRANCH was already deleted."; exit 0; fi
+            echo "$out"; exit 1
+          fi

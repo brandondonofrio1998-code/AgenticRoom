@@ -520,3 +520,11 @@ test("the agent in a conversation is the same session as its own window", { skip
   assert.equal(readChat("chat-claude").messages.length, 6, "all three exchanges live in one window");
   teardown(bin);
 });
+
+test("Linux looks in the folders a launcher entry's short PATH leaves out", () => {
+  const dirs = searchDirs({ PATH: "/usr/bin", npm_config_prefix: "/opt/npm-global", PNPM_HOME: "/home/x/pn" }, "linux", "/home/x");
+  for (const dir of ["/usr/local/bin", "/snap/bin", "/home/linuxbrew/.linuxbrew/bin", "/home/x/.cargo/bin", "/opt/npm-global/bin", "/home/x/pn"]) {
+    assert.ok(dirs.includes(dir), dir);
+  }
+  assert.equal(new Set(dirs).size, dirs.length);
+});

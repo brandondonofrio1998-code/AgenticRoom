@@ -24,6 +24,7 @@ import { HOST_VERSION } from "@/lib/version";
 import { checkUpdates } from "@/lib/updates";
 import { cliAgentsEnabled } from "@/lib/agent/cli";
 import { cliStatus } from "@/lib/terminal";
+import { pageChat, pageRoom } from "@/lib/paging";
 
 const DEFAULT_PLUGINS: PluginFlags = {
   notes: true,
@@ -229,16 +230,80 @@ export function saveLayout(input: {
   return canvas;
 }
 
+/**
+ * A window that is answering is written to disk at most every couple of seconds, not on every
+ * 300 ms tick: the newest copy lives in memory (shared by every route) and is what readers see.
+ * Finished windows are written straight away. Recently changed copies are kept for a minute so the
+ * live endpoint can hand the final state to a page that polls.
+ */
+type LiveEntry = { doc: ChatDoc; at: number; persisted: number };
+const liveShared = globalThis as { __agenticRoomLive?: Map<string, LiveEntry> };
+const liveChats = (liveShared.__agenticRoomLive ??= new Map<string, LiveEntry>());
+const PERSIST_EVERY_MS = 2000;
+const KEEP_LIVE_MS = 60_000;
+
+function liveKey(id: string): string {
+  return `${vaultRoot()}::${safeId(id)}`;
+}
+
+function pruneLive(now: number): void {
+  for (const [key, entry] of liveChats) if (entry.doc.status !== "working" && now - entry.at > KEEP_LIVE_MS) liveChats.delete(key);
+}
+
 export function listChats(): ChatDoc[] {
-  return readEach<ChatDoc>("chats", ".json", (name) => `chats/${name}`);
+  const chats = readEach<ChatDoc>("chats", ".json", (name) => `chats/${name}`);
+  return chats.map((chat) => {
+    const entry = liveChats.get(liveKey(chat.id));
+    return entry && entry.doc.status === "working" ? entry.doc : chat;
+  });
 }
 
 export function readChat(id: string): ChatDoc {
+  const entry = liveChats.get(liveKey(id));
+  // The file is the authority on whether the window still exists; the memory copy only holds newer words.
+  if (entry && entry.doc.status === "working" && fs.existsSync(inside(ensureVault(), `chats/${safeId(id)}.json`))) return entry.doc;
   return readJson<ChatDoc>(`chats/${safeId(id)}.json`);
 }
 
 export function writeChat(chat: ChatDoc): void {
+  const key = liveKey(chat.id);
+  const now = Date.now();
+  const previous = liveChats.get(key);
+  if (chat.status === "working") {
+    const persist = !previous || previous.doc.status !== "working" || now - previous.persisted >= PERSIST_EVERY_MS;
+    if (persist) writeJson(`chats/${safeId(chat.id)}.json`, chat);
+    liveChats.set(key, { doc: chat, at: now, persisted: persist ? now : previous!.persisted });
+    return;
+  }
   writeJson(`chats/${safeId(chat.id)}.json`, chat);
+  liveChats.set(key, { doc: chat, at: now, persisted: now });
+  pruneLive(now);
+}
+
+/** Windows (as of now, newest copy) that changed at or after a moment, for the page's quick poll. */
+export function chatsChangedSince(since: number): ChatDoc[] {
+  pruneLive(Date.now());
+  const prefix = `${vaultRoot()}::`;
+  const out: ChatDoc[] = [];
+  for (const [key, entry] of liveChats) if (key.startsWith(prefix) && entry.at >= since) out.push(entry.doc);
+  return out;
+}
+
+/** Rooms whose files changed at or after a moment. */
+export function roomsChangedSince(since: number): RoomDoc[] {
+  const dir = inside(ensureVault(), "rooms");
+  if (!fs.existsSync(dir)) return [];
+  const out: RoomDoc[] = [];
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith(".json")) continue;
+    try {
+      if (fs.statSync(path.join(dir, name)).mtimeMs < since) continue;
+      out.push(readJson<RoomDoc>(`rooms/${name}`));
+    } catch {
+      // Skipped, as in listRooms.
+    }
+  }
+  return out;
 }
 
 export function listRooms(): RoomDoc[] {
@@ -260,6 +325,7 @@ export function removeRoom(id: string): void {
 /** Deletes an agent window, its cards on every canvas, the flows through them, and any pairing with it. */
 export function removeChat(id: string): void {
   const chat = readChat(id);
+  liveChats.delete(liveKey(chat.id));
   for (const other of listChats()) {
     if (other.id !== chat.id && other.partner === chat.id) writeChat({ ...other, partner: undefined });
   }
@@ -301,15 +367,33 @@ export function projectRoot(project: ProjectDoc): string {
 
 const SKIPPED_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", "out", "target", "__pycache__", ".venv", "venv"]);
 const MAX_LISTED_FILES = 400;
+const MAX_VISITED_DIRS = 2000;
 
-export function projectFiles(project: ProjectDoc): ProjectFile[] {
+/**
+ * The state is asked for every second or so while an agent works. Those polls may reuse a project's
+ * file list for a moment; every other request (after the app itself changes a file) scans afresh.
+ */
+const FILES_KEEP_MS = 2000;
+const filesShared = globalThis as { __agenticRoomFiles?: Map<string, { at: number; files: ProjectFile[] }> };
+const filesCache = (filesShared.__agenticRoomFiles ??= new Map<string, { at: number; files: ProjectFile[] }>());
+
+export function projectFiles(project: ProjectDoc, allowCached = false): ProjectFile[] {
+  const key = `${vaultRoot()}::${project.id}::${project.path || ""}`;
+  const cached = filesCache.get(key);
+  if (allowCached && cached && Date.now() - cached.at < FILES_KEEP_MS) return cached.files;
+  const files = scanProjectFiles(project);
+  filesCache.set(key, { at: Date.now(), files });
+  return files;
+}
+
+function scanProjectFiles(project: ProjectDoc): ProjectFile[] {
   const folder = projectRoot(project);
   const files: ProjectFile[] = [];
   if (!fs.existsSync(folder)) return files;
   walk(folder, folder, (relative) => {
     if (!project.path && relative === "project.json") return;
     files.push({ projectId: project.id, path: relative, name: relative });
-  }, { depth: 0, max: MAX_LISTED_FILES, count: { value: 0 } });
+  }, { depth: 0, max: MAX_LISTED_FILES, count: { value: 0 }, dirs: { value: 0 } });
   return files.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -426,7 +510,7 @@ export function addEdge(canvasId: string, from: string, to: string): CanvasDoc {
   return canvas;
 }
 
-export async function readState(canvasId?: string): Promise<HostState> {
+export async function readState(canvasId?: string, options: { poll?: boolean } = {}): Promise<HostState> {
   ensureVault();
   const canvases = listCanvases();
   const selected = canvases.some((item) => item.id === canvasId)
@@ -442,10 +526,10 @@ export async function readState(canvasId?: string): Promise<HostState> {
     settings: publicSettings(settings),
     canvases,
     canvas,
-    chats: listChats(),
-    rooms: listRooms(),
+    chats: listChats().map(pageChat),
+    rooms: listRooms().map(pageRoom),
     projects,
-    projectFiles: projects.flatMap(projectFiles),
+    projectFiles: projects.flatMap((project) => projectFiles(project, options.poll)),
     notes: listNotes(),
     update: await checkUpdates(),
     clis: cliStatus(),
@@ -457,7 +541,7 @@ function walk(
   dir: string,
   root: string,
   visit: (relative: string) => void,
-  limits: { depth: number; max: number; count: { value: number } },
+  limits: { depth: number; max: number; count: { value: number }; dirs: { value: number } },
 ): void {
   let entries: fs.Dirent[];
   try {
@@ -471,9 +555,15 @@ function walk(
     const absolute = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (limits.depth >= 6 || SKIPPED_DIRS.has(entry.name) || entry.name.startsWith(".")) continue;
+      // Every folder visited counts toward a budget, so a tree of empty folders cannot make the scan run on.
+      if (limits.dirs.value >= MAX_VISITED_DIRS) return;
+      limits.dirs.value += 1;
       walk(absolute, root, visit, { ...limits, depth: limits.depth + 1 });
-      // An empty folder would otherwise be invisible, so a new folder shows up as "name/".
-      if (isEmptyDir(absolute)) visit(`${path.relative(root, absolute).replace(/\\/g, "/")}/`);
+      // An empty folder would otherwise be invisible, so a new folder shows up as "name/". It counts like a file.
+      if (limits.count.value < limits.max && isEmptyDir(absolute)) {
+        limits.count.value += 1;
+        visit(`${path.relative(root, absolute).replace(/\\/g, "/")}/`);
+      }
       continue;
     }
     if (!entry.isFile()) continue;

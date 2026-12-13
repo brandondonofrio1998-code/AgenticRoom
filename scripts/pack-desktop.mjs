@@ -45,5 +45,8 @@ if (!winOnly) {
     run(["--mac", "dir", "--x64", "--arm64"]);
     must(process.execPath, ["scripts/make-dmg.mjs"]);
   }
+  // Linux: AppImage, deb, rpm, pacman and tar.gz for x64 and arm64 (targets are listed in package.json).
+  // deb, rpm and pacman are made by fpm, which electron-builder downloads; rpm also needs rpmbuild.
+  run(["--linux", "--x64", "--arm64"]);
 }
 must(process.execPath, ["scripts/smoke-server.mjs"]);

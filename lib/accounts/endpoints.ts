@@ -330,12 +330,16 @@ export async function endpointReply(
     const decoder = new TextDecoder();
     let buffer = "";
     let whole = "";
+    // Everything the server sent, kept in case it ignored stream:true and answered with plain JSON.
+    let everything = "";
     let finished = false;
     while (!finished) {
       const chunk = await reader.read();
       if (chunk.done) break;
       arm();
-      buffer += decoder.decode(chunk.value, { stream: true });
+      const decoded = decoder.decode(chunk.value, { stream: true });
+      if (everything.length < 4_000_000) everything += decoded;
+      buffer += decoded;
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() || "";
       for (const line of lines) {
@@ -365,9 +369,9 @@ export async function endpointReply(
       }
     }
     // A server that ignored stream:true answers with plain JSON, not events.
-    if (!raw && !whole && buffer.trim().startsWith("{")) {
+    if (!raw && !whole && everything.trim().startsWith("{")) {
       try {
-        const body = JSON.parse(buffer) as { choices?: { message?: { content?: string } }[] };
+        const body = JSON.parse(everything) as { choices?: { message?: { content?: string } }[] };
         whole = body.choices?.[0]?.message?.content || "";
       } catch {
         // Not JSON after all.

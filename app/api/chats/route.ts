@@ -1,5 +1,6 @@
 import { isAgent } from "@/lib/accounts/secrets";
 import { isRunning, stopCliAgent } from "@/lib/agent/cli-run";
+import { stopApiAgent } from "@/lib/agent/run";
 import { jsonError } from "@/lib/http";
 import { sameOrigin } from "@/lib/origin";
 import { listCanvases, readCanvas, readChat, readState, removeChat, writeChat, writeJson } from "@/lib/vault";
@@ -48,6 +49,7 @@ export async function DELETE(request: Request) {
     const id = String(body.chatId || "");
     readChat(id);
     if (isRunning(id)) stopCliAgent(id);
+    stopApiAgent(id);
     removeChat(id);
     return Response.json(await readState(String(body.canvasId || "")));
   } catch (error) {
