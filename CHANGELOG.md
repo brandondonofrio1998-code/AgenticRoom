@@ -5,7 +5,7 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 ## [Unreleased]
 
 ### Added
-- Linux builds for x64 and arm64: AppImage, deb, rpm, pacman (Arch, CachyOS, Manjaro) and tar.gz. Each bundles Node 22. Wayland and X11 both work. The AppImage updates itself; the other formats tell you when a new release exists. If the system blocks Chromium's sandbox (some Ubuntu 24.04 setups, hardened kernels), the AppImage and tar.gz start without it.
+- Linux builds for x64 and arm64: AppImage, deb, rpm, pacman (Arch, CachyOS, Manjaro) and tar.gz. Each bundles Node 22. Wayland and X11 both work. The AppImage updates itself; the other formats tell you when a new release exists. If the system blocks Chromium's sandbox (some Ubuntu 24.04 setups, hardened kernels), the app explains how to enable user namespaces or the sandbox helper; `AGENTICROOM_NO_SANDBOX=1` or `--no-sandbox` is an explicit opt-out.
 - Claude Code and Codex are found in the usual Linux install folders (`/usr/bin`, Snap, Linuxbrew, `~/.cargo/bin`, pnpm, mise, asdf, fnm, nvm), including when the app starts from a launcher with a short PATH.
 - The release workflow and `npm run release` publish the Linux packages and `latest-linux.yml` / `latest-linux-arm64.yml`.
 - Workflow that deletes a pull request's branch automatically after it merges (PR 24).

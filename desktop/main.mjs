@@ -7,25 +7,25 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { installFixedVersion, startUpdates } from "./updates.mjs";
 
-// Linux: pick Wayland when the session is one and X11 otherwise, and name the window class so
-// docks and the app menu match the window to AgenticRoom's launcher entry.
+// Linux: pick Wayland when the session is one and X11 otherwise.
 if (process.platform === "linux") {
   app.commandLine.appendSwitch("ozone-platform-hint", "auto");
   app.setName("AgenticRoom");
-  if (needsNoSandbox()) app.commandLine.appendSwitch("no-sandbox");
+  // Turning the sandbox off is the person's explicit choice, never automatic.
+  if (process.env.AGENTICROOM_NO_SANDBOX === "1" || process.argv.includes("--no-sandbox")) {
+    app.commandLine.appendSwitch("no-sandbox");
+  }
 }
 
 // Chromium's sandbox needs either unprivileged user namespaces or a setuid chrome-sandbox helper.
-// A deb, rpm or pacman install sets the helper up; an AppImage or tar.gz cannot, and some systems
-// (Ubuntu 24.04 and newer, hardened kernels, some containers) switch user namespaces off. In that
-// case the app starts without the sandbox instead of refusing to open.
-function needsNoSandbox() {
-  if (process.env.AGENTICROOM_SANDBOX === "1") return false;
-  if (process.env.AGENTICROOM_NO_SANDBOX === "1") return true;
+// A deb, rpm or pacman install sets the helper up. An AppImage or tar.gz cannot, and some systems
+// (Ubuntu 24.04 and newer, hardened kernels, some containers) switch user namespaces off. Returns a
+// reason when this system looks unable to run the sandbox, so the app can explain how to fix it.
+function sandboxProblem() {
+  if (process.platform !== "linux" || process.env.AGENTICROOM_NO_SANDBOX === "1" || process.argv.includes("--no-sandbox")) return "";
   try {
-    const helper = path.join(path.dirname(process.execPath), "chrome-sandbox");
-    const info = fs.statSync(helper);
-    if (info.uid === 0 && (info.mode & 0o4000) !== 0) return false;
+    const info = fs.statSync(path.join(path.dirname(process.execPath), "chrome-sandbox"));
+    if (info.uid === 0 && (info.mode & 0o4000) !== 0) return "";
   } catch {
     // No helper next to the binary.
   }
@@ -36,13 +36,21 @@ function needsNoSandbox() {
       return null;
     }
   };
-  const clone = read("/proc/sys/kernel/unprivileged_userns_clone");
-  if (clone === "0") return true;
-  if (read("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") === "1") return true;
-  const max = read("/proc/sys/user/max_user_namespaces");
-  if (max === "0") return true;
-  return false;
+  if (read("/proc/sys/kernel/unprivileged_userns_clone") === "0") return "unprivileged_userns_clone is 0";
+  if (read("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") === "1") return "AppArmor restricts unprivileged user namespaces";
+  if (read("/proc/sys/user/max_user_namespaces") === "0") return "max_user_namespaces is 0";
+  return "";
 }
+
+const SANDBOX_HELP = [
+  "Linux needs one of these for AgenticRoom's browser sandbox:",
+  "",
+  "1. Install the deb, rpm or pacman package, which sets up the sandbox helper.",
+  "2. Or allow user namespaces: on Arch/CachyOS and most distros `sudo sysctl kernel.unprivileged_userns_clone=1`; on Ubuntu 24.04 `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`.",
+  "3. Or, for an AppImage or tar.gz, make the helper setuid: `sudo chown root chrome-sandbox && sudo chmod 4755 chrome-sandbox` (in the unpacked folder).",
+  "",
+  "To run without the sandbox anyway, start AgenticRoom with AGENTICROOM_NO_SANDBOX=1 or the --no-sandbox flag. That is less safe.",
+].join("\n");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const devUrl = process.env.HOST_URL || "";
@@ -229,6 +237,13 @@ app.on("second-instance", () => {
 });
 
 app.whenReady().then(async () => {
+  const blocked = sandboxProblem();
+  if (blocked) {
+    desktopLog(`sandbox unavailable: ${blocked}`);
+    await dialog.showMessageBox({ type: "error", title: "AgenticRoom could not start", message: "This system blocks the browser sandbox", detail: `${blocked}.\n\n${SANDBOX_HELP}` });
+    app.quit();
+    return;
+  }
   try {
     if (app.isPackaged) await startPackagedServer();
     createWindow();
