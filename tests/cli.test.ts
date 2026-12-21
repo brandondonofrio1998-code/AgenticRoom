@@ -579,3 +579,33 @@ test("the room prompt tells Claude Code when git and gh are allowed", () => {
   assert.doesNotMatch(roomPrompt(base), /allowed git and gh/);
   assert.doesNotMatch(roomPrompt({ ...base, agent: "codex", allowGit: true }), /allowed git and gh/);
 });
+
+test("with worktrees on, the room prompt names the agent's own worktree, not the main project folder", { skip: !posix }, async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { bin, log, folder, chat } = setup("claude");
+  standIn(bin, "claude");
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=a@b.c", "-c", "user.name=t", ...args], { cwd: folder, stdio: "ignore" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+  const { saveSettings, readRoom } = await import("../lib/vault");
+  const call = (body: Record<string, unknown>) =>
+    roomsPost(new Request("http://127.0.0.1:3847/api/rooms", { method: "POST", headers: { host: "127.0.0.1:3847" }, body: JSON.stringify({ canvasId: "workspace", ...body }) }));
+  const made = (await (await call({ action: "create", title: "Wt", members: [chat.id] })).json()) as { createdRoom: string };
+  await call({ action: "say", roomId: made.createdRoom, text: "Go" });
+
+  await call({ action: "turn", roomId: made.createdRoom, chatId: chat.id });
+  assert.ok(calls(log)[0].input.includes(`in the folder ${folder}`), "worktrees off: the project folder");
+
+  saveSettings({ worktrees: true });
+  await call({ action: "turn", roomId: made.createdRoom, chatId: chat.id, again: true });
+  const run = calls(log)[1];
+  const tree = path.join(path.dirname(fs.realpathSync(folder)), `${path.basename(folder)}-agenticroom-worktrees`, chat.id);
+  assert.ok(fs.existsSync(tree), "the worktree was made");
+  assert.equal(fs.realpathSync(run.cwd), fs.realpathSync(tree), "the agent runs in its worktree");
+  assert.ok(run.input.includes(`in the folder ${fs.realpathSync(tree)}`) || run.input.includes(`in the folder ${tree}`), "the prompt names the worktree");
+  assert.equal(run.input.includes(`in the folder ${folder}.`), false, "and not the main project folder");
+  assert.ok(readRoom(made.createdRoom).messages.length >= 3);
+  fs.rmSync(path.dirname(tree), { recursive: true, force: true });
+  teardown(bin);
+});
