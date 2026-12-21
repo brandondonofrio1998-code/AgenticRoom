@@ -8,12 +8,12 @@ import { DELETE as chatsDelete, POST as chatsPost } from "../app/api/chats/route
 import { POST as roomsPost } from "../app/api/rooms/route";
 import { roomPrompt, transcriptText } from "../lib/rooms";
 import { presentAccounts } from "../lib/accounts/present";
-import { cliAgentsEnabled, cliArgs, parseClaudeLine, parseCodexLine, validSession } from "../lib/agent/cli";
+import { GIT_ALLOW_RULES, cliAgentsEnabled, cliArgs, parseClaudeLine, parseCodexLine, validAllowRule, validSession } from "../lib/agent/cli";
 import { CliAgentError, runCliAgent, settleOrphans, stopCliAgent } from "../lib/agent/cli-run";
 import { sameOrigin } from "../lib/origin";
 import { childEnv, findCommand, launchSpec, searchDirs } from "../lib/terminal";
 import type { ChatDoc } from "../lib/types";
-import { addProject, listChats, readCanvas, readChat, resetVault, writeCanvas, writeChat } from "../lib/vault";
+import { addProject, listChats, listProjects, readCanvas, readChat, resetVault, setProjectAllowGit, writeCanvas, writeChat } from "../lib/vault";
 
 const cwd = "/work/app";
 const posix = process.platform !== "win32";
@@ -527,4 +527,85 @@ test("Linux looks in the folders a launcher entry's short PATH leaves out", () =
     assert.ok(dirs.includes(dir), dir);
   }
   assert.equal(new Set(dirs).size, dirs.length);
+});
+
+test("only the git and gh wildcard rules pass the allow-rule check; other wildcards stay blocked", () => {
+  assert.deepEqual([...GIT_ALLOW_RULES], ["Bash(git *)", "Bash(gh *)"]);
+  for (const rule of GIT_ALLOW_RULES) assert.equal(validAllowRule(rule), true);
+  for (const rule of ["Bash(*)", "Bash(rm *)", "Bash(git:*)", "Bash(git *) ", "Bash(git*)", "Bash(git **)", "Bash(gh)", "Bash(ls *)", "Write(/tmp/*)", "WebFetch(domain:*)", "Bash(git status)\nBash(*)"]) {
+    assert.equal(validAllowRule(rule), rule === "Bash(gh)", rule);
+  }
+  assert.equal(validAllowRule("Bash(git status)"), true, "one exact command is still fine");
+  assert.equal(validAllowRule("mcp__github__get_file"), true);
+});
+
+test("Claude Code starts with git and gh rules only in a project that allows them", { skip: !posix }, async () => {
+  const { bin, log, chat } = setup("claude");
+  standIn(bin, "claude");
+  await runCliAgent({ chatId: chat.id, prompt: "first" });
+  setProjectAllowGit(chat.projectId!, true);
+  assert.equal(listProjects().find((item) => item.id === chat.projectId)?.allowGit, true);
+  await runCliAgent({ chatId: chat.id, prompt: "second", allow: ["Bash(git status)", "Bash(rm *)"] });
+  const [off, on] = calls(log);
+  assert.equal(off.args.includes("--allowedTools"), false, "off by default");
+  const allowed = on.args.flatMap((arg, i) => (on.args[i - 1] === "--allowedTools" ? [arg] : []));
+  assert.deepEqual(allowed, ["Bash(git *)", "Bash(gh *)", "Bash(git status)"], "git, gh and the approved exact rule; the wildcard rule is dropped");
+  setProjectAllowGit(chat.projectId!, false);
+  assert.equal(listProjects().find((item) => item.id === chat.projectId)?.allowGit, undefined);
+  teardown(bin);
+});
+
+test("Codex starts in the project with network on and its .git folder writable", { skip: !posix }, async () => {
+  const { bin, log, folder, chat } = setup("codex");
+  standIn(bin, "codex");
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("git", ["init", "-q"], { cwd: folder });
+  await runCliAgent({ chatId: chat.id, prompt: "one" });
+  await runCliAgent({ chatId: chat.id, prompt: "two", codexNetwork: false });
+  const [first, second] = calls(log);
+  const real = fs.realpathSync(folder);
+  assert.deepEqual(first.args.slice(0, 3), ["exec", "--cd", folder]);
+  assert.ok(first.args.includes("sandbox_workspace_write.network_access=true"));
+  assert.ok(first.args.includes(`sandbox_workspace_write.writable_roots=['${path.join(real, ".git")}']`));
+  assert.deepEqual(second.args.slice(0, 2), ["exec", "resume"]);
+  assert.ok(second.args.includes("sandbox_workspace_write.network_access=false"), "the Settings switch turns it off");
+  assert.ok(second.args.includes(`sandbox_workspace_write.writable_roots=['${path.join(real, ".git")}']`), "a resumed session keeps the git folder writable");
+  teardown(bin);
+});
+
+test("the room prompt tells Claude Code when git and gh are allowed", () => {
+  const base = { room: { title: "R", messages: [] }, me: { chatId: "a", title: "A", account: "Claude Code" }, others: [], project: { name: "P", folder: "/p" }, canWork: true, agent: "claude" };
+  assert.match(roomPrompt({ ...base, allowGit: true }), /allowed git and gh/);
+  assert.doesNotMatch(roomPrompt(base), /allowed git and gh/);
+  assert.doesNotMatch(roomPrompt({ ...base, agent: "codex", allowGit: true }), /allowed git and gh/);
+});
+
+test("with worktrees on, the room prompt names the agent's own worktree, not the main project folder", { skip: !posix }, async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { bin, log, folder, chat } = setup("claude");
+  standIn(bin, "claude");
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=a@b.c", "-c", "user.name=t", ...args], { cwd: folder, stdio: "ignore" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+  const { saveSettings, readRoom } = await import("../lib/vault");
+  const call = (body: Record<string, unknown>) =>
+    roomsPost(new Request("http://127.0.0.1:3847/api/rooms", { method: "POST", headers: { host: "127.0.0.1:3847" }, body: JSON.stringify({ canvasId: "workspace", ...body }) }));
+  const made = (await (await call({ action: "create", title: "Wt", members: [chat.id] })).json()) as { createdRoom: string };
+  await call({ action: "say", roomId: made.createdRoom, text: "Go" });
+
+  await call({ action: "turn", roomId: made.createdRoom, chatId: chat.id });
+  assert.ok(calls(log)[0].input.includes(`in the folder ${folder}`), "worktrees off: the project folder");
+
+  saveSettings({ worktrees: true });
+  await call({ action: "turn", roomId: made.createdRoom, chatId: chat.id, again: true });
+  const run = calls(log)[1];
+  const tree = path.join(path.dirname(fs.realpathSync(folder)), `${path.basename(folder)}-agenticroom-worktrees`, chat.id);
+  assert.ok(fs.existsSync(tree), "the worktree was made");
+  assert.equal(fs.realpathSync(run.cwd), fs.realpathSync(tree), "the agent runs in its worktree");
+  assert.ok(run.input.includes(`in the folder ${fs.realpathSync(tree)}`) || run.input.includes(`in the folder ${tree}`), "the prompt names the worktree");
+  assert.equal(run.input.includes(`in the folder ${folder}.`), false, "and not the main project folder");
+  assert.ok(readRoom(made.createdRoom).messages.length >= 3);
+  fs.rmSync(path.dirname(tree), { recursive: true, force: true });
+  teardown(bin);
 });

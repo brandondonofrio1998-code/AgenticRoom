@@ -1,12 +1,12 @@
 import { cliState, accountName } from "@/lib/accounts/connect";
 import { readAccounts } from "@/lib/accounts/secrets";
-import { CLI_NAMES, cliAgentsEnabled, startCli, validSession, type CliAgent, type CliEvent, type CliRun } from "@/lib/agent/cli";
+import { CLI_NAMES, GIT_ALLOW_RULES, cliAgentsEnabled, startCli, validAllowRule, validSession, type CliAgent, type CliEvent, type CliRun } from "@/lib/agent/cli";
 import type { Approval, ChatDoc, ChatMessage, Step } from "@/lib/types";
 import { listProjects, projectRoot, readChat, writeChat } from "@/lib/vault";
 import { prepareMcp, type McpSetup } from "@/lib/connectors/mcp";
 import { isChatBusy } from "@/lib/agent/lock";
 import fs from "fs";
-import { agentWorkdir } from "@/lib/agent/worktree";
+import { agentWorkdir, gitWritableRoots } from "@/lib/agent/worktree";
 import { copyIntoProject, toRefs, type LoadedImage } from "@/lib/attachments";
 
 /** Thrown for a problem the person can fix, such as a missing sign-in or folder. */
@@ -57,7 +57,7 @@ export function settleOrphans(chats: ChatDoc[]): void {
 }
 
 /** `shown` is what the window displays as the person's message when the agent is sent more than they typed. */
-export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null; images?: LoadedImage[]; worktree?: boolean; allow?: string[] }): Promise<void> {
+export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null; images?: LoadedImage[]; worktree?: boolean; codexNetwork?: boolean; allow?: string[] }): Promise<void> {
   const chat = readChat(input.chatId);
   const agent = chat.agent as CliAgent;
   const name = CLI_NAMES[agent];
@@ -165,7 +165,9 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
   };
 
   // Rules the person approved in the room: exact tool calls this run may make. Claude Code only.
-  const allowArgs = agent === "claude" ? (input.allow || []).filter((rule) => /^[\w:.-]+(\([^()\r\n*]{1,300}\))?$/.test(rule)).flatMap((rule) => ["--allowedTools", rule]) : [];
+  // A project the person turned "Allow git and gh" on for also lets Claude Code run any git and gh command there.
+  const ruleList = [...(project.allowGit ? GIT_ALLOW_RULES : []), ...(input.allow || [])];
+  const allowArgs = agent === "claude" ? [...new Set(ruleList)].filter(validAllowRule).flatMap((rule) => ["--allowedTools", rule]) : [];
   let mcp: McpSetup | null = null;
   try {
     mcp = prepareMcp(agent);
@@ -177,7 +179,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
 
   let run: CliRun;
   try {
-    run = startCli(agent, { cwd: folder, prompt, images: imagePaths, resume, extraArgs: [...(mcp?.args || []), ...allowArgs], extraEnv: mcp?.env }, onEvent);
+    run = startCli(agent, { cwd: folder, prompt, images: imagePaths, resume, extraArgs: [...(mcp?.args || []), ...allowArgs], extraEnv: mcp?.env, sandbox: agent === "codex" ? { writableRoots: gitWritableRoots(folder), network: input.codexNetwork !== false } : undefined }, onEvent);
   } catch (error) {
     mcp?.cleanup();
     paragraphs.push(error instanceof Error ? error.message : `${name} could not start.`);

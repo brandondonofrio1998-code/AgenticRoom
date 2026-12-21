@@ -4,6 +4,17 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 
 ## [Unreleased]
 
+### Added
+- Per-project "Allow git and gh" switch (in the project's file list, off by default, with a warning). When on, Claude Code starts in that project with `--allowedTools "Bash(git *)" "Bash(gh *)"`, so it can branch, commit, push and open pull requests without an approval round for each command. Only these two wildcard rules are accepted; every other wildcard is still refused. Codex needs no switch.
+
+### Changed
+- The room's approval card lists every request an agent was refused in one turn, each with its own Approve and Deny, plus Approve all and Deny all. The agent carries on once every request has an answer, with all the approved ones allowed at once.
+
+### Fixed
+- With worktrees on, the conversation prompt now tells each Claude Code and Codex agent its own worktree folder instead of the main project folder, so the agent no longer edits the shared copy by mistake.
+- Codex can now commit: its sandbox keeps a repository's `.git` folder read-only (and a worktree's `.git` points into the main repository, outside the worktree), so AgenticRoom adds the repository's git folder (and a worktree's own git folder) to Codex's writable folders on every run, new or resumed. New Codex sessions also start with `--cd` set to the project folder or worktree.
+- Codex can now reach the internet from its sandbox (`git push`, `gh`, package installs). New Settings switch "Let Codex use the internet", on by default.
+
 ### Changed
 - Pushes to `dev` (and pull requests) now keep the Windows, Mac and Linux installers as a 14-day `test-installers` artifact on the Release workflow run, so `dev` can be installed and tried before it is promoted. The x64 Arch/CachyOS `.pacman` package is also kept alone as `test-linux-x64-pacman` (about 125 MB instead of the whole set). Only `main` publishes a release.
 

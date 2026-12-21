@@ -80,7 +80,7 @@ export function NodeBody({
     return (
       <div className="flex h-full flex-col gap-2 overflow-auto p-3">
         <p className="text-[13px] leading-5 text-muted-foreground">{project.summary}</p>
-        <ProjectFiles projectId={project.id} files={files} truncated={files.length >= 400} />
+        <ProjectFiles projectId={project.id} files={files} truncated={files.length >= 400} allowGit={project.allowGit === true} />
       </div>
     );
   }

@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ShowInFolderButton } from "@/components/host/reveal";
+import { decideApprovals } from "@/lib/rooms";
 import { addDroppedFolders, dragHasFiles, ProjectFiles, REFRESH_EVENT } from "@/components/host/project-files";
 import {
   Dialog,
@@ -468,14 +469,22 @@ export function Workspace() {
   }
 
   /** Approving lets the agent carry on, so it runs as a turn; denying only records the answer. */
-  async function decideApproval(roomId: string, messageId: string, approve: boolean) {
-    const chatId = state?.rooms.find((item) => item.id === roomId)?.messages.find((item) => item.id === messageId)?.chatId ?? null;
+  async function decideApproval(roomId: string, messageId: string, approve: boolean, itemId?: string) {
+    const message = state?.rooms.find((item) => item.id === roomId)?.messages.find((item) => item.id === messageId);
+    const chatId = message?.chatId ?? null;
+    // The agent only carries on once every request has an answer and at least one was approved.
+    let carries = approve;
+    try {
+      carries = Boolean(message?.approvals && decideApprovals(message.approvals, approve, itemId).run);
+    } catch {
+      carries = false;
+    }
     roomStop.current[roomId] = false;
     setBanner(null);
-    if (approve) setSpeaking((current) => ({ ...current, [roomId]: { chatId } }));
+    if (carries) setSpeaking((current) => ({ ...current, [roomId]: { chatId } }));
     try {
-      roomRunning.current[roomId] = approve;
-      await roomCall({ action: "approve", roomId, messageId, decision: approve ? "approve" : "deny" });
+      roomRunning.current[roomId] = carries;
+      await roomCall({ action: "approve", roomId, messageId, decision: approve ? "approve" : "deny", ...(itemId ? { itemId } : {}) });
       setPreviewNonce((value) => value + 1);
     } catch (err) {
       setBanner(err instanceof Error ? err.message : "Could not answer that request.");
@@ -696,7 +705,7 @@ export function Workspace() {
           onMembers: (roomId, members) => void setRoomMembers(roomId, members),
           onProject: (roomId, projectId) => void setRoomProject(roomId, projectId),
           onStop: (roomId) => void stopRoom(roomId),
-          onApprove: (roomId, messageId, approve) => void decideApproval(roomId, messageId, approve),
+          onApprove: (roomId, messageId, approve, itemId) => void decideApproval(roomId, messageId, approve, itemId),
           onOpenAgent: (chatId) => reveal({ id: `chat:${chatId}`, kind: "chat", chatId }),
         }}
       />
@@ -1300,7 +1309,7 @@ function PaneBody({
     onMembers: (roomId: string, members: string[]) => void;
     onProject: (roomId: string, projectId: string | null) => void;
     onStop: (roomId: string) => void;
-    onApprove: (roomId: string, messageId: string, approve: boolean) => void;
+    onApprove: (roomId: string, messageId: string, approve: boolean, itemId?: string) => void;
     onOpenAgent: (chatId: string) => void;
   };
 }) {
@@ -1372,7 +1381,7 @@ function PaneBody({
         <p className="font-mono text-[12px] leading-5 break-all text-muted-foreground">
           {project.path || "Inside the vault"}
         </p>
-        <ProjectFiles projectId={project.id} files={files} truncated={files.length >= 400} />
+        <ProjectFiles projectId={project.id} files={files} truncated={files.length >= 400} allowGit={project.allowGit === true} />
       </div>
       {preview && (
         <iframe

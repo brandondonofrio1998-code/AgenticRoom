@@ -1,4 +1,4 @@
-import type { RoomDoc, RoomMessage } from "@/lib/types";
+import type { Approval, RoomDoc, RoomMessage } from "@/lib/types";
 
 /** Most of the conversation an agent is shown when it is asked to speak. */
 export const TRANSCRIPT_CHARS = 12000;
@@ -35,13 +35,33 @@ export function remembersRoom(messages: RoomMessage[], chatId: string, session: 
   return false;
 }
 
+/**
+ * Records the person's answer to refused requests: one request (`itemId`) or every pending one.
+ * `run` holds the rules to let through once nothing is pending any more and at least one request was
+ * approved; the agent then carries on with all of them at once. It is null while some request still
+ * waits, or when everything was denied.
+ */
+export function decideApprovals(
+  approvals: Approval[],
+  approve: boolean,
+  itemId?: string,
+): { approvals: Approval[]; run: Approval[] | null } {
+  const targets = approvals.filter((item) => item.status === "pending" && (itemId === undefined || item.id === itemId));
+  if (targets.length === 0) throw new Error("There is nothing waiting for approval there.");
+  const next = approvals.map((item) => (targets.includes(item) ? { ...item, status: approve ? ("approved" as const) : ("denied" as const) } : item));
+  const approved = next.filter((item) => item.status === "approved");
+  const waiting = next.some((item) => item.status === "pending");
+  return { approvals: next, run: !waiting && approved.length > 0 ? approved : null };
+}
+
 /** What each tool is allowed to do in a conversation, so an agent does not wait for an approval nobody can give. */
-export function permissionNote(agent: string, canWork: boolean): string {
+export function permissionNote(agent: string, canWork: boolean, git = false): string {
   if (!canWork) return "";
   const how = agent === "claude"
     ? "Claude Code runs in acceptEdits mode: you can read and edit files in the project, but other tool calls (shell commands, files outside the project) are refused at first. The person sees each refused request in the room and can approve it; once they do, you are asked to carry on, so just say what you were refused and why you need it."
     : "Codex runs in a workspace-write sandbox with approvals turned off: you can read and edit files in the project, but anything outside it, or anything needing approval, is refused.";
-  return `${how} Do not retry something that was refused in the same turn.`;
+  const gitNote = git && agent === "claude" ? " The person allowed git and gh in this project, so you may run them (branch, add, commit, push, gh pr create) without asking." : "";
+  return `${how}${gitNote} Do not retry something that was refused in the same turn.`;
 }
 
 export type Speaker = { chatId: string; title: string; account: string };
@@ -94,6 +114,8 @@ export function roomPrompt(input: {
   agent?: string;
   /** True when each agent works in its own git worktree, so edits do not collide. */
   worktree?: boolean;
+  /** True when the person turned on "Allow git and gh" for this project. */
+  allowGit?: boolean;
 }): string {
   const { room, me, others, project } = input;
   const seen = input.remembers ? unseenMessages(room.messages, me.chatId) : { messages: room.messages, spoke: false };
@@ -110,7 +132,7 @@ export function roomPrompt(input: {
     `You are ${me.title} (${me.account}), the same agent the person talks to in your own window, taking part in a conversation called "${room.title}". Also in the room: ${roster}.`,
     where,
     "Reply once, as yourself, to the newest message in the conversation. Be brief and concrete. Build on what the others already said instead of repeating it. Do not start new windows or conversations.",
-    permissionNote(input.agent || "", input.canWork),
+    permissionNote(input.agent || "", input.canWork, input.allowGit),
     input.worktree && input.canWork
       ? "If a file needs changing, say who will do it. You work in your own git worktree on your own branch, so other agents cannot overwrite your edits; commit your work there and say which branch holds it."
       : "If a file needs changing, say who will do it. Other agents may be editing the same folder at the same time, so read a file again right before you edit it and keep edits small.",

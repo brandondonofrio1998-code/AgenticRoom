@@ -31,6 +31,7 @@ const settings: Settings = {
   theme: "phosphor",
   colorMode: "system",
   worktrees: false,
+  codexNetwork: true,
 };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 

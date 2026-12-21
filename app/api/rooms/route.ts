@@ -4,9 +4,10 @@ import { accountName, isConnected } from "@/lib/accounts/connect";
 import { ChatBusyError, NotSignedInError, runAgent } from "@/lib/agent/run";
 import { CliAgentError, isRunning } from "@/lib/agent/cli-run";
 import { isCliAgent } from "@/lib/agent/cli";
+import { agentWorkdir } from "@/lib/agent/worktree";
 import { jsonError } from "@/lib/http";
 import { sameOrigin } from "@/lib/origin";
-import { answeredLatest, clipMessage, remembersRoom, roomPrompt, shownTurn, type Speaker } from "@/lib/rooms";
+import { answeredLatest, clipMessage, decideApprovals, remembersRoom, roomPrompt, shownTurn, type Speaker } from "@/lib/rooms";
 import type { ChatDoc, RoomDoc } from "@/lib/types";
 import { listChats, listProjects, listRooms, projectRoot, readChat, readRoom, readSettings, readState, removeRoom, writeRoom } from "@/lib/vault";
 
@@ -71,15 +72,16 @@ export async function POST(request: Request) {
     }
     if (body.action === "approve") {
       const message = room.messages.find((item) => item.id === String(body.messageId || ""));
-      const pending = message?.approvals?.filter((item) => item.status === "pending") || [];
-      if (!message || message.role !== "agent" || !message.chatId || pending.length === 0) throw new Error("There is nothing waiting for approval there.");
-      const allow = body.decision === "approve";
-      // The rules come from what the agent was actually refused, never from the request.
-      for (const item of pending) item.status = allow ? "approved" : "denied";
+      if (!message || message.role !== "agent" || !message.chatId || !message.approvals) throw new Error("There is nothing waiting for approval there.");
+      // One request (itemId) or all that are pending. The rules come from what the agent was actually
+      // refused, never from the request. The agent carries on once every request has an answer.
+      const decided = decideApprovals(message.approvals, body.decision === "approve", body.itemId === undefined ? undefined : String(body.itemId));
+      message.approvals = decided.approvals;
       writeRoom(room);
-      if (allow) {
-        const note = `The person approved ${pending.length === 1 ? "this request" : "these requests"} that you were refused: ${pending.map((item) => `${item.label} ${item.detail}`).join("; ")}. They are allowed now. Carry on with what you were doing, and answer briefly.`;
-        await takeTurn(room, message.chatId, canvasId, true, { allow: pending.map((item) => item.rule), note });
+      if (decided.run) {
+        const run = decided.run;
+        const note = `The person approved ${run.length === 1 ? "this request" : "these requests"} that you were refused: ${run.map((item) => `${item.label} ${item.detail}`).join("; ")}. They are allowed now. Carry on with what you were doing, and answer briefly.`;
+        await takeTurn(room, message.chatId, canvasId, true, { allow: run.map((item) => item.rule), note });
       }
       return done();
     }
@@ -137,17 +139,23 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: 
   const project = listProjects().find((item) => item.id === (room.projectId || chat.projectId)) || null;
   // The agent works in the room's project, so a window with no project of its own still has a folder.
   // It is for this turn only: the window's own project stays as it was, so direct chats later use that one.
+  // With worktrees on, the agent works in its own checkout, so that is the folder the prompt names. The
+  // worktree is made here if needed; runCliAgent asks for the same one and finds it.
+  const settings = readSettings();
+  const mainFolder = project && isCliAgent(chat.agent) ? projectRoot(project) : null;
+  const folder = mainFolder && settings.worktrees ? agentWorkdir(mainFolder, chat.id, chat.title).dir : mainFolder;
   const basePrompt = roomPrompt({
     room,
     me: speaker(chat),
     others: room.members.filter((id) => id !== chat.id).flatMap((id) => chats.find((item) => item.id === id) || []).filter((item) => item.agent).map(speaker),
-    project: project ? { name: project.name, folder: isCliAgent(chat.agent) ? projectRoot(project) : null } : null,
+    project: project ? { name: project.name, folder } : null,
     canWork: isCliAgent(chat.agent),
     // Claude Code and Codex resume the window's own session, so this is the same agent, with its memory.
     // It must be the very session that spoke here last: a reset or replaced session has forgotten the room.
     remembers: isCliAgent(chat.agent) && remembersRoom(room.messages, chat.id, chat.session, chat.agent),
     agent: chat.agent,
-    worktree: readSettings().worktrees,
+    worktree: settings.worktrees,
+    allowGit: project?.allowGit === true,
   });
   const prompt = approved ? `${approved.note}\n\n${basePrompt}` : basePrompt;
   if (!isCliAgent(chat.agent) && !isConnected(chat.agent)) {
@@ -160,7 +168,7 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: 
   } catch {
     images = [];
   }
-  await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, images, allow: approved?.allow, shown: approved ? `In “${room.title}”: you approved a request` : shownTurn(room, latest.text), settings: readSettings() });
+  await runAgent({ chatId: chat.id, canvasId, projectId: project?.id ?? null, prompt, images, allow: approved?.allow, shown: approved ? `In “${room.title}”: you approved a request` : shownTurn(room, latest.text), settings });
   const after = readChat(chat.id);
   // Only an answer written during this turn counts; otherwise a failed run would repost the previous one.
   const reply = [...after.messages].reverse().find((message) => message.role === "assistant" && Date.parse(message.at) >= startedAt - 1000);

@@ -156,6 +156,7 @@ export function readSettings(): Settings {
     theme: isTheme(raw.theme) ? raw.theme : "phosphor",
     colorMode: isColorMode(raw.colorMode) ? raw.colorMode : "system",
     worktrees: raw.worktrees === true,
+    codexNetwork: raw.codexNetwork !== false,
   };
 }
 
@@ -176,6 +177,7 @@ export function saveSettings(patch: Partial<Settings> & { compatibleKey?: string
     theme: isTheme(patch.theme) ? patch.theme : current.theme,
     colorMode: isColorMode(patch.colorMode) ? patch.colorMode : current.colorMode,
     worktrees: typeof patch.worktrees === "boolean" ? patch.worktrees : current.worktrees,
+    codexNetwork: typeof patch.codexNetwork === "boolean" ? patch.codexNetwork : current.codexNetwork,
     compatibleKey: current.compatibleKey,
   };
   if (patch.clearKey === true) next.compatibleKey = "";
@@ -429,6 +431,17 @@ export function addProject(input: { path?: string; name?: string }): ProjectDoc 
   };
   writeJson(`projects/${id}/project.json`, project);
   return project;
+}
+
+/** Turns "Allow git and gh" on or off for one project. */
+export function setProjectAllowGit(id: string, allow: boolean): ProjectDoc {
+  const project = listProjects().find((item) => item.id === safeId(id));
+  if (!project) throw new Error("That project is not in the list.");
+  const next: ProjectDoc = { ...project };
+  if (allow) next.allowGit = true;
+  else delete next.allowGit;
+  writeJson(`projects/${project.id}/project.json`, next);
+  return next;
 }
 
 /** Takes a project off the list. A folder elsewhere on this computer is left exactly as it is. */

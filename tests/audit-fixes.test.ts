@@ -27,6 +27,7 @@ const settings: Settings = {
   theme: "phosphor",
   colorMode: "system",
   worktrees: false,
+  codexNetwork: true,
 };
 
 function freshVault(): string {

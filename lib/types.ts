@@ -142,6 +142,8 @@ export type ProjectDoc = {
   summary: string;
   /** Absolute path of a folder on this computer. When set, the project's files live there, not in the vault. */
   path?: string;
+  /** When true, Claude Code may run `git` and `gh` in this project without asking each time. Off unless the person turns it on. */
+  allowGit?: boolean;
 };
 
 export type PluginFlags = {
@@ -184,6 +186,8 @@ export type Settings = {
   colorMode: ColorMode;
   /** Give each Claude Code or Codex window its own git worktree and branch in a project that is a git repository. */
   worktrees: boolean;
+  /** Let commands Codex runs reach the internet (git push, gh, npm install). On by default. */
+  codexNetwork: boolean;
 };
 
 export type SettingsPublic = Omit<Settings, "compatibleKey"> & { hasKey: boolean };

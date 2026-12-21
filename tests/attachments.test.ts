@@ -23,6 +23,7 @@ const settings: Settings = {
   theme: "phosphor",
   colorMode: "system",
   worktrees: false,
+  codexNetwork: true,
 };
 
 // A real 1x1 PNG.
