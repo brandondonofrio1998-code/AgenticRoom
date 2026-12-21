@@ -142,6 +142,8 @@ export type ProjectDoc = {
   summary: string;
   /** Absolute path of a folder on this computer. When set, the project's files live there, not in the vault. */
   path?: string;
+  /** When true, Claude Code may run `git` and `gh` in this project without asking each time. Off unless the person turns it on. */
+  allowGit?: boolean;
 };
 
 export type PluginFlags = {

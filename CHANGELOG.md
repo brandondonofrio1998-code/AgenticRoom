@@ -4,6 +4,9 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 
 ## [Unreleased]
 
+### Added
+- Per-project "Allow git and gh" switch (in the project's file list, off by default, with a warning). When on, Claude Code starts in that project with `--allowedTools "Bash(git *)" "Bash(gh *)"`, so it can branch, commit, push and open pull requests without an approval round for each command. Only these two wildcard rules are accepted; every other wildcard is still refused. Codex needs no switch.
+
 ### Changed
 - The room's approval card lists every request an agent was refused in one turn, each with its own Approve and Deny, plus Approve all and Deny all. The agent carries on once every request has an answer, with all the approved ones allowed at once.
 

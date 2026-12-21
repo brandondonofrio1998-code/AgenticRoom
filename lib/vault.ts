@@ -433,6 +433,17 @@ export function addProject(input: { path?: string; name?: string }): ProjectDoc 
   return project;
 }
 
+/** Turns "Allow git and gh" on or off for one project. */
+export function setProjectAllowGit(id: string, allow: boolean): ProjectDoc {
+  const project = listProjects().find((item) => item.id === safeId(id));
+  if (!project) throw new Error("That project is not in the list.");
+  const next: ProjectDoc = { ...project };
+  if (allow) next.allowGit = true;
+  else delete next.allowGit;
+  writeJson(`projects/${project.id}/project.json`, next);
+  return next;
+}
+
 /** Takes a project off the list. A folder elsewhere on this computer is left exactly as it is. */
 export function removeProject(id: string): void {
   const project = listProjects().find((item) => item.id === safeId(id));

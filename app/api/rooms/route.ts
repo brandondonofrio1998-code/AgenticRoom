@@ -149,6 +149,7 @@ async function takeTurn(room: RoomDoc, chatId: string, canvasId: string, again: 
     remembers: isCliAgent(chat.agent) && remembersRoom(room.messages, chat.id, chat.session, chat.agent),
     agent: chat.agent,
     worktree: readSettings().worktrees,
+    allowGit: project?.allowGit === true,
   });
   const prompt = approved ? `${approved.note}\n\n${basePrompt}` : basePrompt;
   if (!isCliAgent(chat.agent) && !isConnected(chat.agent)) {

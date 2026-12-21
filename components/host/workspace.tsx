@@ -1381,7 +1381,7 @@ function PaneBody({
         <p className="font-mono text-[12px] leading-5 break-all text-muted-foreground">
           {project.path || "Inside the vault"}
         </p>
-        <ProjectFiles projectId={project.id} files={files} truncated={files.length >= 400} />
+        <ProjectFiles projectId={project.id} files={files} truncated={files.length >= 400} allowGit={project.allowGit === true} />
       </div>
       {preview && (
         <iframe

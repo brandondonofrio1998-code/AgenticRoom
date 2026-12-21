@@ -142,6 +142,19 @@ export function claudeToolStep(name: string, rawInput: unknown, cwd: string): St
 }
 
 /**
+ * The only wildcard rules that may be passed to Claude Code: every `git` and every `gh` command.
+ * `Bash(git *)` is the current prefix syntax (`claude --help` shows it); the older `Bash(git:*)` means the same.
+ * Switched on per project; other wildcards stay blocked.
+ */
+export const GIT_ALLOW_RULES = ["Bash(git *)", "Bash(gh *)"] as const;
+
+/** True for a rule that may go to `--allowedTools`: the git/gh rules above, or one exact, wildcard-free rule. */
+export function validAllowRule(rule: string): boolean {
+  if ((GIT_ALLOW_RULES as readonly string[]).includes(rule)) return true;
+  return /^[\w:.-]+(\([^()\r\n*]{1,300}\))?$/.test(rule);
+}
+
+/**
  * The permission rule that approving one refused tool call would add, or null when it cannot be
  * stated safely (the person then runs it themselves). Rules are exact: one command, one path, one site.
  */

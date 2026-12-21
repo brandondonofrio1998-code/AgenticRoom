@@ -63,7 +63,7 @@ export function dragHasFiles(event: { dataTransfer: DataTransfer | null }): bool
   return Array.from(event.dataTransfer?.types || []).includes("Files");
 }
 
-export function ProjectFiles({ projectId, files, truncated }: { projectId: string; files: ProjectFile[]; truncated: boolean }) {
+export function ProjectFiles({ projectId, files, truncated, allowGit = false }: { projectId: string; files: ProjectFile[]; truncated: boolean; allowGit?: boolean }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -166,6 +166,28 @@ export function ProjectFiles({ projectId, files, truncated }: { projectId: strin
           New folder
         </Button>
       </div>
+      <label className="flex items-start gap-2 text-[12px] leading-5">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={allowGit}
+          onChange={(event) =>
+            void fetch("/api/projects", {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ projectId, allowGit: event.target.checked }),
+            })
+              .then((response) => json(response))
+              .then(refreshVault, failure)
+          }
+        />
+        <span>
+          Allow git and gh
+          <span className="block text-[11px] leading-4 text-muted-foreground">
+            Claude Code can run any git or gh command in this project without asking, including push and opening pull requests. Codex needs no switch. Leave it off unless you trust the agents here.
+          </span>
+        </span>
+      </label>
       {creating && (
         <form className="flex items-center gap-1" onSubmit={(event) => void create(event)}>
           <Input
