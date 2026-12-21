@@ -26,6 +26,7 @@ const settings: Settings = {
   theme: "phosphor",
   colorMode: "system",
   worktrees: false,
+  codexNetwork: true,
 };
 const HOST = "127.0.0.1:3847";
 

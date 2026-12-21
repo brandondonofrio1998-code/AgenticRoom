@@ -55,6 +55,7 @@ export function SettingsDialog({
     theme: ThemeId;
     colorMode: ColorMode;
     worktrees: boolean;
+    codexNetwork: boolean;
   }) => Promise<void>;
   onReset: () => Promise<void>;
 }) {
@@ -69,6 +70,7 @@ export function SettingsDialog({
   const [colorMode, setColorMode] = useState<ColorMode>(state.settings.colorMode);
   const modeRef = useRef<ColorMode>(state.settings.colorMode);
   const [worktrees, setWorktrees] = useState(state.settings.worktrees);
+  const [codexNetwork, setCodexNetwork] = useState(state.settings.codexNetwork);
   const [confirmReset, setConfirmReset] = useState(false);
   const saved = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -89,6 +91,7 @@ export function SettingsDialog({
         theme: themeRef.current,
         colorMode: modeRef.current,
         worktrees,
+        codexNetwork,
       });
       saved.current = true;
       onOpenChange(false);
@@ -255,6 +258,15 @@ export function SettingsDialog({
               Give each Claude Code and Codex window its own git worktree
               <span className="block text-[12px] leading-5 text-muted-foreground">
                 In a project that is a git repository, each window works on its own branch in a separate folder next to the repository, so agents never edit the same files. Merge their branches yourself.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1" checked={codexNetwork} onChange={(event) => setCodexNetwork(event.target.checked)} />
+            <span>
+              Let Codex use the internet
+              <span className="block text-[12px] leading-5 text-muted-foreground">
+                Commands Codex runs in a project can reach the network, so git push, gh, and package installs work. Turn it off to keep Codex offline.
               </span>
             </span>
           </label>

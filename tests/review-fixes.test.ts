@@ -20,6 +20,7 @@ const settings: Settings = {
   theme: "phosphor",
   colorMode: "system",
   worktrees: false,
+  codexNetwork: true,
 };
 
 const msg = (id: string, role: "user" | "assistant", text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({

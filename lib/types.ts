@@ -184,6 +184,8 @@ export type Settings = {
   colorMode: ColorMode;
   /** Give each Claude Code or Codex window its own git worktree and branch in a project that is a git repository. */
   worktrees: boolean;
+  /** Let commands Codex runs reach the internet (git push, gh, npm install). On by default. */
+  codexNetwork: boolean;
 };
 
 export type SettingsPublic = Omit<Settings, "compatibleKey"> & { hasKey: boolean };

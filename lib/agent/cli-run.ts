@@ -6,7 +6,7 @@ import { listProjects, projectRoot, readChat, writeChat } from "@/lib/vault";
 import { prepareMcp, type McpSetup } from "@/lib/connectors/mcp";
 import { isChatBusy } from "@/lib/agent/lock";
 import fs from "fs";
-import { agentWorkdir } from "@/lib/agent/worktree";
+import { agentWorkdir, gitWritableRoots } from "@/lib/agent/worktree";
 import { copyIntoProject, toRefs, type LoadedImage } from "@/lib/attachments";
 
 /** Thrown for a problem the person can fix, such as a missing sign-in or folder. */
@@ -57,7 +57,7 @@ export function settleOrphans(chats: ChatDoc[]): void {
 }
 
 /** `shown` is what the window displays as the person's message when the agent is sent more than they typed. */
-export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null; images?: LoadedImage[]; worktree?: boolean; allow?: string[] }): Promise<void> {
+export async function runCliAgent(input: { chatId: string; prompt: string; shown?: string; projectId?: string | null; images?: LoadedImage[]; worktree?: boolean; codexNetwork?: boolean; allow?: string[] }): Promise<void> {
   const chat = readChat(input.chatId);
   const agent = chat.agent as CliAgent;
   const name = CLI_NAMES[agent];
@@ -177,7 +177,7 @@ export async function runCliAgent(input: { chatId: string; prompt: string; shown
 
   let run: CliRun;
   try {
-    run = startCli(agent, { cwd: folder, prompt, images: imagePaths, resume, extraArgs: [...(mcp?.args || []), ...allowArgs], extraEnv: mcp?.env }, onEvent);
+    run = startCli(agent, { cwd: folder, prompt, images: imagePaths, resume, extraArgs: [...(mcp?.args || []), ...allowArgs], extraEnv: mcp?.env, sandbox: agent === "codex" ? { writableRoots: gitWritableRoots(folder), network: input.codexNetwork !== false } : undefined }, onEvent);
   } catch (error) {
     mcp?.cleanup();
     paragraphs.push(error instanceof Error ? error.message : `${name} could not start.`);

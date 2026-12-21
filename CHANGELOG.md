@@ -4,6 +4,10 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 
 ## [Unreleased]
 
+### Fixed
+- Codex can now commit: its sandbox keeps a repository's `.git` folder read-only (and a worktree's `.git` points into the main repository, outside the worktree), so AgenticRoom adds the repository's git folder to Codex's writable folders on every run, new or resumed. New Codex sessions also start with `--cd` set to the project folder or worktree.
+- Codex can now reach the internet from its sandbox (`git push`, `gh`, package installs). New Settings switch "Let Codex use the internet", on by default.
+
 ### Changed
 - Pushes to `dev` (and pull requests) now keep the Windows, Mac and Linux installers as a 14-day `test-installers` artifact on the Release workflow run, so `dev` can be installed and tried before it is promoted. The x64 Arch/CachyOS `.pacman` package is also kept alone as `test-linux-x64-pacman` (about 125 MB instead of the whole set). Only `main` publishes a release.
 

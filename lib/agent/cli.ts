@@ -33,8 +33,26 @@ export function validSession(id: unknown): id is string {
   return typeof id === "string" && SESSION_ID.test(id);
 }
 
+/** Per-run choices for how Codex's sandbox is set up. Claude Code ignores them. */
+export type CodexSandbox = {
+  /** The folder Codex works in; passed as --cd on a new session (`exec resume` has no such flag). */
+  cwd?: string;
+  /** Extra folders Codex may write to, mainly the repository's .git folder, which the sandbox keeps read-only. */
+  writableRoots?: string[];
+  /** Let commands in the sandbox reach the internet (git push, gh, npm). */
+  network?: boolean;
+};
+
+/** A TOML array of literal strings. Paths with a quote or a line break cannot be written that way and are left out. */
+export function tomlPaths(paths: string[], platform: NodeJS.Platform = process.platform): string {
+  // Windows npm shims run through cmd, which accepts only plain characters in arguments.
+  const plain = platform === "win32" ? /^[A-Za-z0-9._:\\/@+, -]+$/ : /^[^'\r\n\0]+$/;
+  const ok = [...new Set(paths)].filter((item) => item.length > 0 && !item.includes("'") && plain.test(item));
+  return `[${ok.map((item) => `'${item}'`).join(", ")}]`;
+}
+
 /** Arguments for one turn. The prompt itself always goes through stdin, never the command line. */
-export function cliArgs(agent: CliAgent, resume?: string, extra: string[] = [], images: string[] = []): string[] {
+export function cliArgs(agent: CliAgent, resume?: string, extra: string[] = [], images: string[] = [], sandbox: CodexSandbox = {}): string[] {
   if (resume && !validSession(resume)) throw new Error("That conversation id is not valid.");
   if (agent === "claude") {
     return [
@@ -50,8 +68,22 @@ export function cliArgs(agent: CliAgent, resume?: string, extra: string[] = [], 
   }
   // Each picture gets its own -i, and every -i is followed by another flag so it cannot swallow the prompt.
   const pictures = images.flatMap((file) => ["-i", file]);
-  const common = [...pictures, "--json", "--skip-git-repo-check", "-c", "sandbox_mode=workspace-write", "-c", "approval_policy=never"];
-  return resume ? ["exec", "resume", ...common, ...extra, resume, "-"] : ["exec", ...common, ...extra, "-"];
+  // `exec resume` accepts -c but not --cd or --add-dir, so the sandbox is configured with -c in both cases.
+  const roots = (sandbox.writableRoots || []).length ? ["-c", `sandbox_workspace_write.writable_roots=${tomlPaths(sandbox.writableRoots || [])}`] : [];
+  const common = [
+    ...pictures,
+    "--json",
+    "--skip-git-repo-check",
+    "-c",
+    "sandbox_mode=workspace-write",
+    "-c",
+    "approval_policy=never",
+    "-c",
+    `sandbox_workspace_write.network_access=${sandbox.network === false ? "false" : "true"}`,
+    ...roots,
+  ];
+  const where = !resume && sandbox.cwd && !sandbox.cwd.startsWith("-") ? ["--cd", sandbox.cwd] : [];
+  return resume ? ["exec", "resume", ...common, ...extra, resume, "-"] : ["exec", ...where, ...common, ...extra, "-"];
 }
 
 function clip(value: string, length = 90): string {
@@ -257,13 +289,13 @@ const IDLE_MS = 10 * 60 * 1000;
 /** Starts one turn of an agent in a folder and reports what it does as it goes. */
 export function startCli(
   agent: CliAgent,
-  input: { cwd: string; prompt: string; images?: string[]; resume?: string; extraArgs?: string[]; extraEnv?: Record<string, string> },
+  input: { cwd: string; prompt: string; images?: string[]; resume?: string; extraArgs?: string[]; extraEnv?: Record<string, string>; sandbox?: CodexSandbox },
   onEvent: (event: CliEvent) => void,
   idleMs: number = IDLE_MS,
 ): CliRun {
   const found = findCommand(agent);
   if (!found) throw new Error(`${CLI_NAMES[agent]} is not installed on this computer.`);
-  const spec = launchSpec(found, cliArgs(agent, input.resume, input.extraArgs, input.images));
+  const spec = launchSpec(found, cliArgs(agent, input.resume, input.extraArgs, input.images, { cwd: input.cwd, ...input.sandbox }));
   const child = spawn(spec.command, spec.args, {
     cwd: input.cwd,
     env: { ...childEnv(), ...input.extraEnv } as NodeJS.ProcessEnv,
