@@ -1,4 +1,4 @@
-import type { RoomDoc, RoomMessage } from "@/lib/types";
+import type { Approval, RoomDoc, RoomMessage } from "@/lib/types";
 
 /** Most of the conversation an agent is shown when it is asked to speak. */
 export const TRANSCRIPT_CHARS = 12000;
@@ -33,6 +33,25 @@ export function remembersRoom(messages: RoomMessage[], chatId: string, session: 
     if (message.role === "agent" && message.chatId === chatId) return message.session === session.id;
   }
   return false;
+}
+
+/**
+ * Records the person's answer to refused requests: one request (`itemId`) or every pending one.
+ * `run` holds the rules to let through once nothing is pending any more and at least one request was
+ * approved; the agent then carries on with all of them at once. It is null while some request still
+ * waits, or when everything was denied.
+ */
+export function decideApprovals(
+  approvals: Approval[],
+  approve: boolean,
+  itemId?: string,
+): { approvals: Approval[]; run: Approval[] | null } {
+  const targets = approvals.filter((item) => item.status === "pending" && (itemId === undefined || item.id === itemId));
+  if (targets.length === 0) throw new Error("There is nothing waiting for approval there.");
+  const next = approvals.map((item) => (targets.includes(item) ? { ...item, status: approve ? ("approved" as const) : ("denied" as const) } : item));
+  const approved = next.filter((item) => item.status === "approved");
+  const waiting = next.some((item) => item.status === "pending");
+  return { approvals: next, run: !waiting && approved.length > 0 ? approved : null };
 }
 
 /** What each tool is allowed to do in a conversation, so an agent does not wait for an approval nobody can give. */

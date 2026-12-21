@@ -36,7 +36,7 @@ export function RoomBody({
   onMembers: (roomId: string, members: string[]) => void;
   onProject: (roomId: string, projectId: string | null) => void;
   onStop: (roomId: string) => void;
-  onApprove: (roomId: string, messageId: string, approve: boolean) => void;
+  onApprove: (roomId: string, messageId: string, approve: boolean, itemId?: string) => void;
   onOpenAgent: (chatId: string) => void;
 }) {
   const room = state.rooms.find((item) => item.id === roomId);
@@ -140,21 +140,33 @@ export function RoomBody({
             {message.approvals && message.approvals.length > 0 && (
               <div className="space-y-1.5 border border-primary/50 p-2 text-[12px]" role="group" aria-label="Approval requests">
                 <p className="font-mono text-[10px] tracking-wide text-primary uppercase">{message.title || "Agent"} needs your approval</p>
-                <ul className="space-y-0.5">
+                <ul className="space-y-1">
                   {message.approvals.map((item) => (
-                    <li key={item.id} className="break-all">
-                      <span className="text-muted-foreground">{item.label}</span> <code>{item.detail}</code>
-                      {item.status !== "pending" && <span className="text-muted-foreground"> — {item.status}</span>}
+                    <li key={item.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 break-all">
+                      <span className="min-w-0 flex-1">
+                        <span className="text-muted-foreground">{item.label}</span> <code>{item.detail}</code>
+                        {item.status !== "pending" && <span className="text-muted-foreground"> — {item.status}</span>}
+                      </span>
+                      {item.status === "pending" && (
+                        <span className="flex shrink-0 gap-1">
+                          <Button type="button" size="xs" disabled={busy} onClick={() => onApprove(room.id, message.id, true, item.id)}>
+                            Approve
+                          </Button>
+                          <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => onApprove(room.id, message.id, false, item.id)}>
+                            Deny
+                          </Button>
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
-                {message.approvals.some((item) => item.status === "pending") && (
+                {message.approvals.filter((item) => item.status === "pending").length > 1 && (
                   <div className="flex gap-2">
                     <Button type="button" size="sm" disabled={busy} onClick={() => onApprove(room.id, message.id, true)}>
-                      Approve
+                      Approve all
                     </Button>
                     <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onApprove(room.id, message.id, false)}>
-                      Deny
+                      Deny all
                     </Button>
                   </div>
                 )}

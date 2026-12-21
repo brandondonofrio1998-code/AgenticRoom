@@ -6,7 +6,7 @@ import { CliAgentError, isRunning } from "@/lib/agent/cli-run";
 import { isCliAgent } from "@/lib/agent/cli";
 import { jsonError } from "@/lib/http";
 import { sameOrigin } from "@/lib/origin";
-import { answeredLatest, clipMessage, remembersRoom, roomPrompt, shownTurn, type Speaker } from "@/lib/rooms";
+import { answeredLatest, clipMessage, decideApprovals, remembersRoom, roomPrompt, shownTurn, type Speaker } from "@/lib/rooms";
 import type { ChatDoc, RoomDoc } from "@/lib/types";
 import { listChats, listProjects, listRooms, projectRoot, readChat, readRoom, readSettings, readState, removeRoom, writeRoom } from "@/lib/vault";
 
@@ -71,15 +71,16 @@ export async function POST(request: Request) {
     }
     if (body.action === "approve") {
       const message = room.messages.find((item) => item.id === String(body.messageId || ""));
-      const pending = message?.approvals?.filter((item) => item.status === "pending") || [];
-      if (!message || message.role !== "agent" || !message.chatId || pending.length === 0) throw new Error("There is nothing waiting for approval there.");
-      const allow = body.decision === "approve";
-      // The rules come from what the agent was actually refused, never from the request.
-      for (const item of pending) item.status = allow ? "approved" : "denied";
+      if (!message || message.role !== "agent" || !message.chatId || !message.approvals) throw new Error("There is nothing waiting for approval there.");
+      // One request (itemId) or all that are pending. The rules come from what the agent was actually
+      // refused, never from the request. The agent carries on once every request has an answer.
+      const decided = decideApprovals(message.approvals, body.decision === "approve", body.itemId === undefined ? undefined : String(body.itemId));
+      message.approvals = decided.approvals;
       writeRoom(room);
-      if (allow) {
-        const note = `The person approved ${pending.length === 1 ? "this request" : "these requests"} that you were refused: ${pending.map((item) => `${item.label} ${item.detail}`).join("; ")}. They are allowed now. Carry on with what you were doing, and answer briefly.`;
-        await takeTurn(room, message.chatId, canvasId, true, { allow: pending.map((item) => item.rule), note });
+      if (decided.run) {
+        const run = decided.run;
+        const note = `The person approved ${run.length === 1 ? "this request" : "these requests"} that you were refused: ${run.map((item) => `${item.label} ${item.detail}`).join("; ")}. They are allowed now. Carry on with what you were doing, and answer briefly.`;
+        await takeTurn(room, message.chatId, canvasId, true, { allow: run.map((item) => item.rule), note });
       }
       return done();
     }

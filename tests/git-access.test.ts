@@ -62,3 +62,34 @@ test("the writable root is the repository's .git, also from a worktree", () => {
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), "ar-nogit-"));
   assert.deepEqual(gitWritableRoots(plain), []);
 });
+
+// ---- the room's approval card ----
+import { decideApprovals } from "../lib/rooms";
+import type { Approval } from "../lib/types";
+
+const request = (id: string, status: Approval["status"] = "pending"): Approval => ({ id, label: "Ran", detail: `git ${id}`, rule: `Bash(git ${id})`, status });
+
+test("Approve all lets every refused request through at once", () => {
+  const done = decideApprovals([request("add"), request("commit"), request("push")], true);
+  assert.deepEqual(done.approvals.map((item) => item.status), ["approved", "approved", "approved"]);
+  assert.deepEqual(done.run?.map((item) => item.rule), ["Bash(git add)", "Bash(git commit)", "Bash(git push)"]);
+});
+
+test("answering one request waits for the rest, then continues with every approved one", () => {
+  const first = decideApprovals([request("add"), request("commit")], true, "add");
+  assert.equal(first.run, null, "commit still waits");
+  assert.deepEqual(first.approvals.map((item) => item.status), ["approved", "pending"]);
+  const second = decideApprovals(first.approvals, true, "commit");
+  assert.deepEqual(second.run?.map((item) => item.id), ["add", "commit"]);
+});
+
+test("denied requests are never run, and denying everything runs nothing", () => {
+  const mixed = decideApprovals(decideApprovals([request("add"), request("push")], false, "push").approvals, true, "add");
+  assert.deepEqual(mixed.run?.map((item) => item.id), ["add"]);
+  assert.equal(decideApprovals([request("add"), request("push")], false).run, null);
+});
+
+test("an answered or unknown request cannot be answered again", () => {
+  assert.throws(() => decideApprovals([request("add", "approved")], true), /nothing waiting/);
+  assert.throws(() => decideApprovals([request("add")], true, "nope"), /nothing waiting/);
+});
