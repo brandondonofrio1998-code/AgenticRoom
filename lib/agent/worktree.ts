@@ -51,13 +51,17 @@ export function agentWorkdir(root: string, chatId: string, title: string): Workd
  * Folders Codex's workspace-write sandbox must be allowed to write so that git works: the
  * repository's own `.git` folder. The sandbox keeps `.git` read-only even inside the working folder,
  * and a worktree's `.git` is only a file that points into the main repository's `.git`, which is
- * outside the worktree. `git rev-parse --git-common-dir` is that folder in both cases (it also holds
- * the worktree's own `worktrees/<name>` data). Empty when the folder is not in a git repository.
+ * outside the worktree. That folder is `git rev-parse --git-common-dir`; a worktree also needs its own
+ * `.git/worktrees/<name>` folder (`--absolute-git-dir`), which the sandbox protects separately (checked
+ * with `codex sandbox`, codex-cli 0.179.0). Empty when the folder is not in a git repository.
  */
 export function gitWritableRoots(cwd: string): string[] {
   try {
     const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-    return common && path.isAbsolute(common) ? [fs.realpathSync(common)] : [];
+    const own = git(cwd, ["rev-parse", "--absolute-git-dir"]);
+    // In a worktree these differ (`.git/worktrees/<name>`), and the sandbox keeps that folder read-only
+    // even when its parent is writable, so both are listed.
+    return [common, own].filter((dir) => dir && path.isAbsolute(dir)).map((dir) => fs.realpathSync(dir)).filter((dir, i, all) => all.indexOf(dir) === i);
   } catch {
     return [];
   }

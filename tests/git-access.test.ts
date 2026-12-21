@@ -58,7 +58,10 @@ test("the writable root is the repository's .git, also from a worktree", () => {
   const work = agentWorkdir(dir, "chat-1", "Agent");
   assert.ok(work.branch, work.note || "worktree made");
   assert.notEqual(work.dir, dir);
-  assert.deepEqual(gitWritableRoots(work.dir), [path.join(dir, ".git")], "a worktree's .git file points into the main repository");
+  const roots = gitWritableRoots(work.dir);
+  assert.equal(roots[0], path.join(dir, ".git"), "a worktree's .git file points into the main repository");
+  assert.equal(roots.length, 2);
+  assert.match(roots[1], /\.git[\\/]worktrees[\\/]/, "and the worktree's own git folder is listed too");
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), "ar-nogit-"));
   assert.deepEqual(gitWritableRoots(plain), []);
 });

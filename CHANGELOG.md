@@ -12,7 +12,7 @@ All notable changes to AgenticRoom. Entries for the next release go under `[Unre
 
 ### Fixed
 - With worktrees on, the conversation prompt now tells each Claude Code and Codex agent its own worktree folder instead of the main project folder, so the agent no longer edits the shared copy by mistake.
-- Codex can now commit: its sandbox keeps a repository's `.git` folder read-only (and a worktree's `.git` points into the main repository, outside the worktree), so AgenticRoom adds the repository's git folder to Codex's writable folders on every run, new or resumed. New Codex sessions also start with `--cd` set to the project folder or worktree.
+- Codex can now commit: its sandbox keeps a repository's `.git` folder read-only (and a worktree's `.git` points into the main repository, outside the worktree), so AgenticRoom adds the repository's git folder (and a worktree's own git folder) to Codex's writable folders on every run, new or resumed. New Codex sessions also start with `--cd` set to the project folder or worktree.
 - Codex can now reach the internet from its sandbox (`git push`, `gh`, package installs). New Settings switch "Let Codex use the internet", on by default.
 
 ### Changed
